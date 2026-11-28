@@ -1,6 +1,6 @@
-# dsh-codex-parity
+# dsh-integration
 
-`dsh-codex-parity` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
+`dsh-integration` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
 
 It adds five focused layers:
 
@@ -22,13 +22,13 @@ It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness
 From a local checkout:
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-codex-parity
+dsh plugin --profile web add /absolute/path/to/dsh-integration
 ```
 
 Or from GitHub after the repository is published:
 
 ```sh
-dsh plugin --profile web add github:<owner>/dsh-codex-parity#<commit>
+dsh plugin --profile web add github:<owner>/dsh-integration
 ```
 
 The bundle runs `prepare` to build `lib/` when installed from a source checkout. Review the source before allowing pnpm to execute package build scripts.
