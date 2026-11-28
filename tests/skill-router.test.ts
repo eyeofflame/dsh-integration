@@ -1,0 +1,57 @@
+import { Context } from '@deepseek-ai/cordis'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import * as CodexParitySkillRouter from '../src/skill-router/index.js'
+import { createAgentHarness, requestText } from './support/harness.js'
+import { MockAdapter, textResponse } from './support/mock-adapter.js'
+
+let context: Context | undefined
+
+afterEach(async () => {
+  await context?.fiber.dispose()
+  context = undefined
+})
+
+describe('codex parity skill router', () => {
+  it('publishes whenToUse routing hints before the model acts', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    await harness.ctx.plugin(SkillRegistry)
+    await harness.ctx.plugin(CodexParitySkillRouter)
+    harness.ctx.skills.register({
+      name: 'firefox-fix',
+      description: 'Fix Firefox-only UI defects.',
+      whenToUse: 'Use when Chromium works but Firefox is broken.',
+      source: 'test',
+      content: '# Firefox fix',
+    })
+
+    const agent = await harness.createAgent()
+    await harness.runPrompt(agent, 'fix the Firefox shimmer')
+
+    expect(requestText(adapter, 0)).toContain('Use when Chromium works but Firefox is broken.')
+  })
+
+  it('injects an always-load skill body once', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    await harness.ctx.plugin(SkillRegistry)
+    await harness.ctx.plugin(CodexParitySkillRouter)
+    harness.ctx.skills.register({
+      name: 'engineer-style',
+      description: 'Persistent engineering style.',
+      source: 'test',
+      metadata: { 'always-load': true },
+      content: 'Always inspect before editing.',
+    })
+
+    const agent = await harness.createAgent()
+    await harness.runPrompt(agent, 'change the parser')
+
+    const text = requestText(adapter, 0)
+    expect(text.match(/Always inspect before editing\./g)).toHaveLength(1)
+  })
+})
