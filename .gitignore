@@ -1,0 +1,11 @@
+lib/
+node_modules/
+coverage/
+.pnpm-store/
+.pnpm-cache/
+.npm-cache/
+.test-tmp/
+.corepack/
+.pnpm-home/
+*.log
+.DS_Store

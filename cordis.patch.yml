@@ -1,0 +1,9 @@
+- insert:
+    - id: codex-parity-prompt
+      name: 'dsh-codex-parity/prompt'
+
+    - id: codex-parity-skill-router
+      name: 'dsh-codex-parity/skill-router'
+
+    - id: codex-parity-verification
+      name: 'dsh-codex-parity/verification'
