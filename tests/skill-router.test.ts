@@ -54,4 +54,28 @@ describe('codex parity skill router', () => {
     const text = requestText(adapter, 0)
     expect(text.match(/Always inspect before editing\./g)).toHaveLength(1)
   })
+
+  it('does not duplicate an unchanged routing supplement on the next turn', async () => {
+    const adapter = new MockAdapter([
+      textResponse('first'),
+      textResponse('second'),
+    ])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    await harness.ctx.plugin(SkillRegistry)
+    await harness.ctx.plugin(CodexParitySkillRouter)
+    harness.ctx.skills.register({
+      name: 'firefox-fix',
+      description: 'Fix Firefox-only UI defects.',
+      whenToUse: 'Use when Chromium works but Firefox is broken.',
+      source: 'test',
+      content: '# Firefox fix',
+    })
+
+    const agent = await harness.createAgent()
+    await harness.runPrompt(agent, 'first task')
+    await harness.runPrompt(agent, 'second task')
+
+    expect(requestText(adapter, 1).match(/Use when Chromium works but Firefox is broken\./g)).toHaveLength(1)
+  })
 })

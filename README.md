@@ -1,0 +1,111 @@
+# dsh-codex-parity
+
+`dsh-codex-parity` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
+
+It adds three focused layers:
+
+- a compact Codex-style operating contract;
+- enhanced Skill routing with `whenToUse` and always-load Skill bodies;
+- a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence.
+
+It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness checkout.
+
+## Requirements
+
+- DSH `>=0.2.3-alpha.2 <0.3.0`
+- Node.js `>=22.13`
+
+## Install
+
+From a local checkout:
+
+```sh
+dsh plugin --profile web add /absolute/path/to/dsh-codex-parity
+```
+
+Or from GitHub after the repository is published:
+
+```sh
+dsh plugin --profile web add github:<owner>/dsh-codex-parity#<commit>
+```
+
+The bundle runs `prepare` to build `lib/` when installed from a source checkout. Review the source before allowing pnpm to execute package build scripts.
+
+Restart DSH after installation. Inspect the composed configuration with:
+
+```sh
+dsh --profile web --dump-config
+```
+
+## Skill routing
+
+The stock DSH catalog exposes a Skill's `name` and `description`. This bundle adds a routing supplement that exposes `whenToUse`, allowing the model to select Skills whose trigger is more specific than their short description.
+
+To keep a Skill active for the whole session, add this metadata to its `SKILL.md`:
+
+```yaml
+metadata:
+  always-load: true
+```
+
+Alternatively, configure the module directly:
+
+```yaml
+- id: codex-parity-skill-router
+  config:
+    residentSkills:
+      - engineer-style
+      - project-conventions
+    maxTriggerChars: 500
+```
+
+The body is injected once and refreshed only when the visible resident Skill content changes.
+
+## Verification gate
+
+The gate recognizes successful `write`, `edit`, `apply_patch`, and `str_replace_editor` calls. If the turn stops after a mutation without a recognized successful verification command, it emits one corrective steer.
+
+Default recognized commands include npm/pnpm/yarn/bun test, typecheck, lint, or build; pytest, vitest, jest, Cargo test, Go test, .NET test, Maven test, and Gradle test.
+
+Customize them when your project uses different commands:
+
+```yaml
+- id: codex-parity-verification
+  config:
+    mutationTools:
+      - write
+      - edit
+      - apply_patch
+    verificationCommandPattern: '(?:^|\\s)(?:just\\s+test|make\\s+check)\\b'
+    maxRemindersPerTurn: 1
+```
+
+The reminder is advisory and limited to one continuation per turn by default.
+
+## MCP behavior
+
+DSH supports deferred MCP tool loading through `toolLoading: on-demand`, but a generic bundle cannot safely rewrite server rows whose names, transports, and credentials it does not own.
+
+For Codex-like context behavior, enable on-demand loading on each MCP server. See [docs/mcp-on-demand.md](docs/mcp-on-demand.md).
+
+## Development
+
+Keep package-manager caches and test temporary files inside the repository:
+
+```powershell
+$env:PNPM_HOME = Join-Path (Get-Location) '.pnpm-home'
+$env:PNPM_STORE_DIR = Join-Path (Get-Location) '.pnpm-store'
+$env:PNPM_CACHE_DIR = Join-Path (Get-Location) '.pnpm-cache'
+$env:npm_config_cache = Join-Path (Get-Location) '.npm-cache'
+$env:TEMP = Join-Path (Get-Location) '.test-tmp'
+$env:TMP = $env:TEMP
+
+pnpm install --ignore-scripts
+pnpm test
+pnpm run typecheck
+pnpm run build
+```
+
+## License
+
+MIT

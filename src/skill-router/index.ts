@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import {
   isModelInvocable,
   isSkillName,
@@ -69,14 +70,22 @@ export function apply(ctx: Context, config: Config = {}): void {
 
     const messages: UserMessage[] = []
     const routing = buildRoutingMessage(skills, maxTriggerChars)
-    if (routing !== undefined && !isVisibleDigest(agent, routing.source.kind, routing.source.digest)) {
+    if (routing !== undefined && !isVisibleDigest(
+      agent,
+      routing.source.kind,
+      (routing.source as RouterSource).digest,
+    )) {
       messages.push(routing)
     }
 
     const residents = await loadResidentSkills(ctx, agent, cwd, signal, skills, residentSkills)
     if (residents.length > 0) {
       const residentMessage = buildResidentMessage(residents)
-      if (!isVisibleDigest(agent, residentMessage.source.kind, residentMessage.source.digest)) {
+      if (!isVisibleDigest(
+        agent,
+        residentMessage.source.kind,
+        (residentMessage.source as ResidentSource).digest,
+      )) {
         messages.push(residentMessage)
       }
     }
