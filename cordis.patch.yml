@@ -1,4 +1,7 @@
 - insert:
+    - id: codex-parity-archive-cleaner
+      name: 'dsh-codex-parity/archive-cleaner'
+
     - id: codex-parity-prompt
       name: 'dsh-codex-parity/prompt'
 

@@ -2,12 +2,13 @@
 
 `dsh-codex-parity` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
 
-It adds four focused layers:
+It adds five focused layers:
 
 - a compact Codex-style operating contract;
 - enhanced Skill routing with `whenToUse` and always-load Skill bodies;
 - a bundled PowerShell syntax Skill with a hard pre-tool guard;
-- a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence.
+- a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence;
+- a sidebar maintenance page that permanently deletes archived Sessions.
 
 It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness checkout.
 
@@ -112,6 +113,25 @@ Customize them when your project uses different commands:
 ```
 
 The reminder is advisory and limited to one continuation per turn by default.
+
+## Clear archived Sessions
+
+The Web sidebar includes **清空全部存档会话**. Opening it shows the number of archived root Sessions plus all of their subagent Sessions. The destructive action requires browser confirmation and an explicit server-side confirmation header.
+
+Deletion removes:
+
+- JSONL Session log directories for archived roots and descendant subagent Sessions;
+- the Sessions' Workspace accounting;
+- their entries in the global archive set.
+
+The operation refuses the whole batch if any target is running or has a live Agent, or if the active persistence backend does not resolve to JSONL storage.
+
+Deletion preserves:
+
+- workspace source files;
+- content-addressed image and file attachments, which may be shared by unarchived Sessions.
+
+After success the page reloads so the sidebar reflects the new Session catalog.
 
 ## MCP behavior
 
