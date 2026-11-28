@@ -1,10 +1,10 @@
 # AGENTS.md
 
-本文件适用于 `dsh-codex-parity` 仓库。开始修改前先阅读本文件；若当前目录链上还有上级 `AGENTS.md`，其规则同样适用。
+本文件适用于 `dsh-integration` 仓库。开始修改前先阅读本文件；若当前目录链上还有上级 `AGENTS.md`，其规则同样适用。
 
 ## 项目目标
 
-`dsh-codex-parity` 是一个 DeepSeek Harness（DSH）Web 插件组合包，用于在不替换模型、不 fork DSH 的前提下补强以下能力：
+`dsh-integration` 是一个 DeepSeek Harness（DSH）Web 插件组合包，用于在不替换模型、不 fork DSH 的前提下补强以下能力：
 
 - Codex 风格的编码行为与验证纪律；
 - Skill 触发路由和常驻 Skill；
@@ -19,10 +19,7 @@
 
 - `package.json`、`cordis.patch.yml`、`src/`、`client.js` 和 `tests/` 是当前实现。
 - `README.md` 是面向使用者的公开行为说明。
-- `..\deepseek-harness-src` 是上游 DSH 参考源码；默认只读。插件改动应留在本仓库。
-- `docs/superpowers/` 中的计划和设计文档用于追溯；若与当前代码冲突，以代码和测试为准。
-- `lib/`、`.pack/`、`.dsh-test-home/`、`.test-tmp/` 和本地包管理缓存是生成物，不是源码。
-
+- 
 ## 仓库结构
 
 ```text
