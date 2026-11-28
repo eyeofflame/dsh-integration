@@ -1,25 +1,25 @@
 - insert:
-    - id: codex-parity-client-anchor
-      name: 'dsh-codex-parity'
+    - id: dsh-efm-integration-client-anchor
+      name: 'dsh-efm-integration'
 
-    - id: codex-parity-archive-cleaner
-      name: 'dsh-codex-parity/archive-cleaner'
+    - id: dsh-efm-integration-archive-cleaner
+      name: 'dsh-efm-integration/archive-cleaner'
 
-    - id: codex-parity-prompt
-      name: 'dsh-codex-parity/prompt'
+    - id: dsh-efm-integration-prompt
+      name: 'dsh-efm-integration/prompt'
 
-    - id: codex-parity-skill-router
-      name: 'dsh-codex-parity/skill-router'
+    - id: dsh-efm-integration-skill-router
+      name: 'dsh-efm-integration/skill-router'
 
-    - id: codex-parity-bundled-skill
-      name: 'dsh-codex-parity/bundled-skill'
+    - id: dsh-efm-integration-bundled-skill
+      name: 'dsh-efm-integration/bundled-skill'
 
-    - id: codex-parity-skill-guard
-      name: 'dsh-codex-parity/skill-guard'
+    - id: dsh-efm-integration-skill-guard
+      name: 'dsh-efm-integration/skill-guard'
       config:
         requiredSkillsByTool:
           pwsh:
             - powershell-usage
 
-    - id: codex-parity-verification
-      name: 'dsh-codex-parity/verification'
+    - id: dsh-efm-integration-verification
+      name: 'dsh-efm-integration/verification'

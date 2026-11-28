@@ -4,8 +4,8 @@ import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import * as BundledPowerShellSkill from '../src/bundled-skill/index.js'
-import * as CodexParitySkillGuard from '../src/skill-guard/index.js'
-import * as CodexParitySkillRouter from '../src/skill-router/index.js'
+import * as IntegrationSkillGuard from '../src/skill-guard/index.js'
+import * as IntegrationSkillRouter from '../src/skill-router/index.js'
 import { createAgentHarness, requestText } from './support/harness.js'
 import { MockAdapter, textResponse, toolCallResponse } from './support/mock-adapter.js'
 
@@ -16,7 +16,7 @@ afterEach(async () => {
   context = undefined
 })
 
-describe('codex parity skill guard', () => {
+describe('integration skill guard', () => {
   it('blocks pwsh until the required skill has been loaded', async () => {
     let pwshCalls = 0
     const adapter = new MockAdapter([
@@ -34,7 +34,7 @@ describe('codex parity skill guard', () => {
       source: 'test',
       content: 'Check the PowerShell version first.',
     })
-    await harness.ctx.plugin(CodexParitySkillGuard, {
+    await harness.ctx.plugin(IntegrationSkillGuard, {
       requiredSkillsByTool: {
         pwsh: ['powershell-usage'],
       },
@@ -80,8 +80,8 @@ describe('codex parity skill guard', () => {
     context = harness.ctx
     await harness.ctx.plugin(SkillRegistry)
     await harness.ctx.plugin(BundledPowerShellSkill)
-    await harness.ctx.plugin(CodexParitySkillRouter)
-    await harness.ctx.plugin(CodexParitySkillGuard, {
+    await harness.ctx.plugin(IntegrationSkillRouter)
+    await harness.ctx.plugin(IntegrationSkillGuard, {
       requiredSkillsByTool: {
         pwsh: ['powershell-usage'],
       },
@@ -103,6 +103,6 @@ describe('codex parity skill guard', () => {
 
     expect(pwshCalls).toBe(1)
     expect(adapter.requests).toHaveLength(2)
-    expect(requestText(adapter, 0)).toContain('<codex_parity_resident_skills>')
+    expect(requestText(adapter, 0)).toContain('<dsh_efm_integration_resident_skills>')
   })
 })

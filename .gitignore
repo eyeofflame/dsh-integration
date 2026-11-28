@@ -5,6 +5,7 @@ coverage/
 .pnpm-cache/
 .npm-cache/
 .test-tmp/
+.dsh_src/
 .pack/
 .dsh-test-home/
 .corepack/

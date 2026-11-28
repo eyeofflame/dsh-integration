@@ -28,7 +28,7 @@ describe('archive cleaner client bundle', () => {
     })
 
     vm.runInContext(source, context)
-    expect(loaded?.id).toBe('dsh-codex-parity')
+    expect(loaded?.id).toBe('dsh-efm-integration')
 
     const registrations: unknown[] = []
     const module = loaded!.factory(id => {
@@ -45,7 +45,7 @@ describe('archive cleaner client bundle', () => {
       },
     })
 
-    expect(module.name).toBe('codex-parity-archive-cleaner')
+    expect(module.name).toBe('dsh-efm-integration-archive-cleaner')
     expect(registrations.map((entry) => (entry as { options: { name: string } }).options.name))
       .toEqual(['main', 'sidebar.panellist'])
   })

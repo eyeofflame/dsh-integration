@@ -1,10 +1,10 @@
-# dsh-integration
+# dsh-efm-integration
 
-`dsh-integration` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
+`dsh-efm-integration` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
 
 It adds five focused layers:
 
-- a compact Codex-style operating contract;
+- a compact coding-agent operating contract;
 - enhanced Skill routing with `whenToUse` and always-load Skill bodies;
 - a bundled PowerShell syntax Skill with a hard pre-tool guard;
 - a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence;
@@ -22,13 +22,13 @@ It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness
 From a local checkout:
 
 ```sh
-dsh plugin --profile web add /absolute/path/to/dsh-integration
+dsh plugin --profile web add /absolute/path/to/dsh-efm-integration
 ```
 
 Or from GitHub after the repository is published:
 
 ```sh
-dsh plugin --profile web add github:<owner>/dsh-integration
+dsh plugin --profile web add github:<owner>/dsh-efm-integration
 ```
 
 The bundle runs `prepare` to build `lib/` when installed from a source checkout. Review the source before allowing pnpm to execute package build scripts.
@@ -53,7 +53,7 @@ metadata:
 Alternatively, configure the module directly:
 
 ```yaml
-- id: codex-parity-skill-router
+- id: dsh-efm-integration-skill-router
   config:
     residentSkills:
       - engineer-style
@@ -84,7 +84,7 @@ If a tool requires a Skill that is not loaded, the call is denied before executi
 Additional rules can be configured:
 
 ```yaml
-- id: codex-parity-skill-guard
+- id: dsh-efm-integration-skill-guard
   config:
     requiredSkillsByTool:
       pwsh:
@@ -102,7 +102,7 @@ Default recognized commands include npm/pnpm/yarn/bun test, typecheck, lint, or 
 Customize them when your project uses different commands:
 
 ```yaml
-- id: codex-parity-verification
+- id: dsh-efm-integration-verification
   config:
     mutationTools:
       - write
@@ -137,7 +137,7 @@ After success the page reloads so the sidebar reflects the new Session catalog.
 
 DSH supports deferred MCP tool loading through `toolLoading: on-demand`, but a generic bundle cannot safely rewrite server rows whose names, transports, and credentials it does not own.
 
-For Codex-like context behavior, enable on-demand loading on each MCP server. See [docs/mcp-on-demand.md](docs/mcp-on-demand.md).
+For deferred MCP tool context behavior, enable on-demand loading on each MCP server. See [docs/mcp-on-demand.md](docs/mcp-on-demand.md).
 
 ## Development
 

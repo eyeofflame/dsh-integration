@@ -3,7 +3,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import * as CodexParityPrompt from '../src/prompt/index.js'
+import * as IntegrationPrompt from '../src/prompt/index.js'
 
 let context: Context | undefined
 
@@ -12,12 +12,12 @@ afterEach(async () => {
   context = undefined
 })
 
-describe('codex parity prompt', () => {
+describe('integration prompt', () => {
   it('adds coding, skill, MCP, and verification discipline to the assembled prompt', async () => {
     context = new Context()
     await context.plugin(SessionProjectionRegistry)
     await context.plugin(SystemPrompt, { includeHarnessIdentity: false })
-    await context.plugin(CodexParityPrompt)
+    await context.plugin(IntegrationPrompt)
 
     const text = renderPrompt(await context.systemPrompt.assemble())
 

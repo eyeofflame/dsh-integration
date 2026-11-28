@@ -10,10 +10,10 @@ import {
 } from '@deepseek-ai/dsh-skill'
 import { parse } from 'yaml'
 
-export const name = 'codex-parity-bundled-skill'
+export const name = 'dsh-efm-integration-bundled-skill'
 export const inject = ['skills']
 
-const PROVIDER_NAME = 'codex-parity'
+const PROVIDER_NAME = 'dsh-efm-integration'
 const SKILL_PATH = fileURLToPath(new URL('../../skills/powershell-usage/SKILL.md', import.meta.url))
 const RESOURCE_BASE = {
   kind: 'directory',

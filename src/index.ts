@@ -4,6 +4,6 @@
  * DSH attaches `exports["./client"]` only to the entry whose specifier is the
  * exact package name. The functional host plugins remain on subpath rows.
  */
-export const name = 'codex-parity-client-anchor'
+export const name = 'dsh-efm-integration-client-anchor'
 
 export function apply(): void {}

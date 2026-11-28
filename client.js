@@ -1,12 +1,12 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-codex-parity',
+  id: 'dsh-efm-integration',
   factory: (require) => {
     const module = { exports: {} }
     const exports = module.exports
     const React = require('react')
     const { useEffect, useState } = React
-    const PANEL_ID = 'codex-parity-archive-cleaner'
-    const ENDPOINT = '/plugins/dsh-codex-parity/archived-sessions'
+    const PANEL_ID = 'dsh-efm-integration-archive-cleaner'
+    const ENDPOINT = '/plugins/dsh-efm-integration/archived-sessions'
 
     function ArchiveCleanerPage() {
       const [state, setState] = useState({ loading: true, count: 0, archivedCount: 0, blocked: [], error: '' })
@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
             headers: {
               accept: 'application/json',
               'content-type': 'application/json',
-              'x-codex-parity-confirm': 'DELETE_ALL_ARCHIVED',
+              'x-dsh-efm-integration-confirm': 'DELETE_ALL_ARCHIVED',
             },
             body: '{}',
           })
@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
     }
 
     module.exports = {
-      name: 'codex-parity-archive-cleaner',
+      name: 'dsh-efm-integration-archive-cleaner',
       inject: ['slots'],
       apply,
     }

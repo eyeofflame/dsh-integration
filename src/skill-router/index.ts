@@ -14,7 +14,7 @@ import {
 } from '@deepseek-ai/dsh-skill'
 import { SessionSeq, type UserMessage } from '@deepseek-ai/dsh-session'
 
-export const name = 'codex-parity-skill-router'
+export const name = 'dsh-efm-integration-skill-router'
 export const inject = ['agents', 'skills', 'workingDirectory']
 
 export interface Config {
@@ -27,13 +27,13 @@ export interface Config {
 const DEFAULT_MAX_TRIGGER_CHARS = 500
 
 interface RouterSource {
-  readonly kind: 'codex-parity-skill-router'
+  readonly kind: 'dsh-efm-integration-skill-router'
   readonly form: 'instructions'
   readonly digest: string
 }
 
 interface ResidentSource {
-  readonly kind: 'codex-parity-resident-skill'
+  readonly kind: 'dsh-efm-integration-resident-skill'
   readonly form: 'instructions'
   readonly digest: string
   readonly names: readonly string[]
@@ -41,8 +41,8 @@ interface ResidentSource {
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'codex-parity-skill-router': RouterSource & ContextFormed
-    'codex-parity-resident-skill': ResidentSource & ContextFormed
+    'dsh-efm-integration-skill-router': RouterSource & ContextFormed
+    'dsh-efm-integration-resident-skill': ResidentSource & ContextFormed
   }
 }
 
@@ -106,7 +106,7 @@ function buildRoutingMessage(skills: readonly SkillSummary[], maxTriggerChars: n
 
   const digest = digestValue(entries)
   const source: RouterSource = {
-    kind: 'codex-parity-skill-router',
+    kind: 'dsh-efm-integration-skill-router',
     form: 'instructions',
     digest,
   }
@@ -114,14 +114,14 @@ function buildRoutingMessage(skills: readonly SkillSummary[], maxTriggerChars: n
     content: [{
       type: 'text',
       text: [
-        '<codex_parity_skill_router>',
-        'This routing supplement replaces earlier Codex-parity routing supplements in this session.',
+        '<dsh_efm_integration_skill_router>',
+        'This routing supplement replaces earlier integration routing supplements in this session.',
         'The native available-skills catalog remains authoritative for names and descriptions.',
         '',
         ...entries.map(entry => `- \`${entry.name}\`: ${entry.trigger}`),
         '',
         'Before acting on a task that clearly matches one of these triggers, call the `skill` tool with the exact name and follow the loaded instructions.',
-        '</codex_parity_skill_router>',
+        '</dsh_efm_integration_skill_router>',
       ].join('\n'),
     }],
     source,
@@ -156,7 +156,7 @@ function buildResidentMessage(skills: readonly SkillDefinition[]): UserMessage {
   const names = skills.map(skill => skill.name).sort()
   const digest = digestValue(skills.map(skill => [skill.name, digestText(skill.content)]))
   const source: ResidentSource = {
-    kind: 'codex-parity-resident-skill',
+    kind: 'dsh-efm-integration-resident-skill',
     form: 'instructions',
     digest,
     names,
@@ -165,11 +165,11 @@ function buildResidentMessage(skills: readonly SkillDefinition[]): UserMessage {
     content: [{
       type: 'text',
       text: [
-        '<codex_parity_resident_skills>',
+        '<dsh_efm_integration_resident_skills>',
         'The following Skills are configured to stay active for this session. Apply their instructions throughout the task.',
         '',
         ...skills.map(skill => renderSkillContent(skill)),
-        '</codex_parity_resident_skills>',
+        '</dsh_efm_integration_resident_skills>',
       ].join('\n'),
     }],
     source,

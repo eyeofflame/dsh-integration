@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-workspace'
 
 import { clearArchivedSessions, inspectArchivedSessions } from './core.js'
 
-export const name = 'codex-parity-archive-cleaner'
+export const name = 'dsh-efm-integration-archive-cleaner'
 export const inject = [
   'webServer',
   'workspaceRegistry',
@@ -18,8 +18,8 @@ export const inject = [
   'sessions',
 ]
 
-const ROUTE = '/plugins/dsh-codex-parity/archived-sessions'
-const CONFIRM_HEADER = 'x-codex-parity-confirm'
+const ROUTE = '/plugins/dsh-efm-integration/archived-sessions'
+const CONFIRM_HEADER = 'x-dsh-efm-integration-confirm'
 const CONFIRM_VALUE = 'DELETE_ALL_ARCHIVED'
 
 export function apply(ctx: Context): void {
@@ -57,7 +57,7 @@ export function apply(ctx: Context): void {
 
   ctx.effect(
     () => ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'required', handler }),
-    'codex-parity: archived Session cleaner route',
+    'dsh-efm-integration: archived Session cleaner route',
   )
 }
 

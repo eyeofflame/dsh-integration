@@ -38,10 +38,12 @@ describe('archived Session endpoint', () => {
     const parentPath = await sessionDirectory('parent')
     const detached: string[] = []
     let handler: ((req: unknown, res: unknown) => Promise<void>) | undefined
+    let registered: { kind?: string; path?: string } | undefined
     const ctx = {
       effect(callback: () => unknown) { return callback() },
       webServer: {
-        register(options: { handler: typeof handler }) {
+        register(options: { kind?: string; path?: string; handler: typeof handler }) {
+          registered = options
           handler = options.handler
           return () => {}
         },
@@ -63,6 +65,7 @@ describe('archived Session endpoint', () => {
 
     apply(ctx as never)
     expect(handler).toBeTypeOf('function')
+    expect(registered?.path).toBe('/plugins/dsh-efm-integration/archived-sessions')
 
     const missingHeader = response()
     await handler!({ method: 'POST', headers: { host: 'localhost:8080', origin: 'http://localhost:8080' } }, missingHeader)
@@ -77,7 +80,7 @@ describe('archived Session endpoint', () => {
       headers: {
         host: 'localhost:8080',
         origin: 'https://attacker.invalid',
-        'x-codex-parity-confirm': 'DELETE_ALL_ARCHIVED',
+        'x-dsh-efm-integration-confirm': 'DELETE_ALL_ARCHIVED',
       },
     }, crossOrigin)
     expect(crossOrigin.result()).toEqual({
@@ -146,7 +149,7 @@ describe('archived Session endpoint', () => {
       headers: {
         host: 'localhost:8080',
         origin: 'http://localhost:8080',
-        'x-codex-parity-confirm': 'DELETE_ALL_ARCHIVED',
+        'x-dsh-efm-integration-confirm': 'DELETE_ALL_ARCHIVED',
       },
     }, clear)
     expect(clear.result()).toEqual({

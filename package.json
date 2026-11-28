@@ -1,7 +1,7 @@
 {
-  "name": "dsh-codex-parity",
+  "name": "dsh-efm-integration",
   "version": "0.1.3",
-  "description": "A DSH plugin bundle with Codex-style coding discipline, bundled skills, verification gates, and archived Session cleanup.",
+  "description": "A DSH plugin bundle with coding-agent discipline, bundled skills, verification gates, and archived Session cleanup.",
   "type": "module",
   "license": "MIT",
   "files": [
@@ -46,8 +46,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "pnpm run build",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run --exclude .dsh_src/**",
+    "test:watch": "vitest --exclude .dsh_src/**",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dsh": {

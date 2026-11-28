@@ -4,7 +4,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 
-export const name = 'codex-parity-verification'
+export const name = 'dsh-efm-integration-verification'
 export const inject = ['agents']
 
 export interface Config {
@@ -17,13 +17,13 @@ export interface Config {
 }
 
 interface VerificationSource {
-  readonly kind: 'codex-parity-verification'
+  readonly kind: 'dsh-efm-integration-verification'
   readonly form: 'instructions'
 }
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'codex-parity-verification': VerificationSource & ContextFormed
+    'dsh-efm-integration-verification': VerificationSource & ContextFormed
   }
 }
 
@@ -108,13 +108,13 @@ export function apply(ctx: Context, config: Config = {}): void {
       content: [{
         type: 'text',
         text: [
-          '<codex_parity_verification_gate>',
+          '<dsh_efm_integration_verification_gate>',
           `Verification gate: this turn edited files (${state.mutations} successful mutation tool call${state.mutations === 1 ? '' : 's'}) but did not record a successful verification command.`,
           'Run the narrowest relevant test, typecheck, lint, or build before claiming completion. If execution is impossible or inappropriate for this change, explicitly state what remains unverified and why.',
-          '</codex_parity_verification_gate>',
+          '</dsh_efm_integration_verification_gate>',
         ].join('\n'),
       }],
-      source: { kind: 'codex-parity-verification', form: 'instructions' },
+      source: { kind: 'dsh-efm-integration-verification', form: 'instructions' },
     }))
   })
 }

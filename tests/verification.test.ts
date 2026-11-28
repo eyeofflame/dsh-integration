@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import * as CodexParityVerification from '../src/verification/index.js'
+import * as IntegrationVerification from '../src/verification/index.js'
 import { createAgentHarness, requestText, type AgentHarness } from './support/harness.js'
 import { MockAdapter, textResponse, toolCallResponse } from './support/mock-adapter.js'
 
@@ -40,14 +40,14 @@ async function registerTools(harness: AgentHarness): Promise<void> {
 async function runSequence(adapter: MockAdapter): Promise<{ harness: AgentHarness; agent: Agent }> {
   const harness = await createAgentHarness(adapter)
   context = harness.ctx
-  await harness.ctx.plugin(CodexParityVerification)
+  await harness.ctx.plugin(IntegrationVerification)
   await registerTools(harness)
   const agent = await harness.createAgent()
   await harness.runPrompt(agent, 'implement the change')
   return { harness, agent }
 }
 
-describe('codex parity verification gate', () => {
+describe('integration verification gate', () => {
   it('steers once when files were modified without a successful verification command', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('w1', 'write', { path: 'src/a.ts' }),

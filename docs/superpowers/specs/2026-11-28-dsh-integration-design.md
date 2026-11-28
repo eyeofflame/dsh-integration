@@ -1,4 +1,4 @@
-# DSH Codex Parity Bundle Design
+# DSH Integration Bundle Design
 
 ## Goal
 
@@ -6,9 +6,9 @@ Improve DeepSeek Harness coding behavior without changing the model or forking D
 
 ## Non-goals
 
-- Do not copy Codex's complete private or versioned prompt verbatim.
+- Do not copy another product's complete private or versioned prompt verbatim.
 - Do not modify the upstream DSH checkout.
-- Do not claim universal parity with Codex.
+- Do not claim universal parity with another coding agent.
 - Do not write plugin state, dependencies, or credentials outside the selected DSH home/profile.
 
 ## Architecture
@@ -65,7 +65,7 @@ Observes real tool executions and the turn-stop boundary.
 
 ### MCP tool loading
 
-DSH's `mcp-client` supports `toolLoading: on-demand`, but a generic bundle cannot safely rewrite arbitrary existing server rows whose names and transports it does not own. The bundle therefore includes a prompt-level MCP discipline section and documented profile overrides. Users must set `toolLoading: on-demand` on their MCP server rows to obtain the same context behavior as Codex's deferred tool search.
+DSH's `mcp-client` supports `toolLoading: on-demand`, but a generic bundle cannot safely rewrite arbitrary existing server rows whose names and transports it does not own. The bundle therefore includes a prompt-level MCP discipline section and documented profile overrides. Users must set `toolLoading: on-demand` on their MCP server rows to obtain equivalent deferred tool-search context behavior.
 
 ## Data flow
 

@@ -1,10 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 
-export const name = 'codex-parity-prompt'
+export const name = 'dsh-efm-integration-prompt'
 export const inject = ['systemPrompt']
 
 const CONTRACT = `
-# Codex-parity operating contract
+# Coding-agent operating contract
 
 ## Outcome and evidence
 
@@ -43,7 +43,7 @@ const CONTRACT = `
 
 export function apply(ctx: Context): void {
   ctx.systemPrompt.section({
-    name: 'codex-parity:contract',
+    name: 'dsh-efm-integration:contract',
     order: 900,
     text: CONTRACT,
   })

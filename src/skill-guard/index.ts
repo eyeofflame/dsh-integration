@@ -4,7 +4,7 @@ import { isModelInvocable, isSkillName } from '@deepseek-ai/dsh-skill'
 import type { PostToolDecision, PreToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
-export const name = 'codex-parity-skill-guard'
+export const name = 'dsh-efm-integration-skill-guard'
 export const inject = ['agents', 'skills', 'workingDirectory']
 
 export interface Config {
@@ -74,7 +74,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return {
         kind: 'deny',
         reason: `Tool ${exec.name} requires unavailable Skill${unavailable.length === 1 ? '' : 's'}: ${unavailable.join(', ')}. Install or enable the required Skill before retrying.`,
-        info: { name: 'CodexParitySkillGuard', code: 'REQUIRED_SKILL_UNAVAILABLE' },
+        info: { name: 'dsh-efm-integration-skill-guard', code: 'REQUIRED_SKILL_UNAVAILABLE' },
       }
     }
 
@@ -84,7 +84,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         `Tool ${exec.name} requires Skill${missing.length === 1 ? '' : 's'}: ${missing.join(', ')}.`,
         `Call the skill tool with the exact Skill name${missing.length === 1 ? '' : 's'}, follow the loaded instructions, then retry ${exec.name}.`,
       ].join(' '),
-      info: { name: 'CodexParitySkillGuard', code: 'REQUIRED_SKILL_NOT_LOADED' },
+      info: { name: 'dsh-efm-integration-skill-guard', code: 'REQUIRED_SKILL_NOT_LOADED' },
     }
   })
 }
@@ -120,7 +120,7 @@ function scanSessionHistory(agent: Agent, state: GuardState): void {
       if (source.kind === 'skill-invocation' && typeof source.name === 'string') {
         state.loaded.add(source.name)
       }
-      if (source.kind === 'codex-parity-resident-skill' && Array.isArray(source.names)) {
+      if (source.kind === 'dsh-efm-integration-resident-skill' && Array.isArray(source.names)) {
         for (const skillName of source.names) {
           if (typeof skillName === 'string') state.loaded.add(skillName)
         }

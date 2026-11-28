@@ -1,4 +1,4 @@
-# DSH Codex Parity Implementation Plan
+# DSH Integration Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, DSH 0.2.3-alpha.2, Cordis 4.2.0-alpha.1, Vitest, pnpm.
 
-**Spec:** `docs/superpowers/specs/2026-11-28-dsh-codex-parity-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-28-dsh-integration-design.md`
 
 ## Global Constraints
 
@@ -38,7 +38,7 @@ it('adds coding and verification rules to the assembled prompt', async () => {
   const ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
-  await ctx.plugin(CodexParityPrompt)
+  await ctx.plugin(IntegrationPrompt)
   const text = renderPrompt(await ctx.systemPrompt.assemble())
   expect(text).toContain('Inspect the repository before making assumptions')
   expect(text).toContain('Do not claim work is complete without verification evidence')
@@ -53,10 +53,10 @@ Expected: FAIL because `src/prompt/index.ts` does not exist.
 - [ ] **Step 3: Implement the prompt section**
 
 ```ts
-export const name = 'codex-parity-prompt'
+export const name = 'dsh-efm-integration-prompt'
 export const inject = ['systemPrompt']
 export function apply(ctx: Context): void {
-  ctx.systemPrompt.section({ name: 'codex-parity:contract', order: 900, text: CONTRACT })
+  ctx.systemPrompt.section({ name: 'dsh-efm-integration:contract', order: 900, text: CONTRACT })
 }
 ```
 
@@ -82,7 +82,7 @@ git commit -m "feat: add coding contract prompt"
 
 **Interfaces:**
 - Consumes: `ctx.skills.snapshot()`, `ctx.skills.get()`, `ctx.workingDirectory.ensure()`, `ctx.agents`.
-- Produces: durable `codex-parity-skill-router` and `codex-parity-resident-skill` context messages.
+- Produces: durable `dsh-efm-integration-skill-router` and `dsh-efm-integration-resident-skill` context messages.
 
 - [ ] **Step 1: Write failing routing and resident-load tests**
 
@@ -151,7 +151,7 @@ git commit -m "feat: improve skill routing and resident loading"
 
 **Interfaces:**
 - Consumes: `tools/post-execute`, `agent/pre-step`, `agent/turn-stopping`.
-- Produces: at most one `codex-parity-verification-gate` steering message per turn.
+- Produces: at most one `dsh-efm-integration-verification-gate` steering message per turn.
 
 - [ ] **Step 1: Write failing gate tests**
 
@@ -213,7 +213,7 @@ git commit -m "feat: add verification gate"
 - [ ] **Step 1: Document installation and MCP caveat**
 
 ```bash
-dsh plugin --profile web add github:<owner>/dsh-codex-parity#<sha>
+dsh plugin --profile web add github:<owner>/dsh-efm-integration#<sha>
 ```
 
 Document that MCP servers need `toolLoading: on-demand` in their profile patch.

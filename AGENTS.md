@@ -1,12 +1,12 @@
 # AGENTS.md
 
-本文件适用于 `dsh-integration` 仓库。开始修改前先阅读本文件；若当前目录链上还有上级 `AGENTS.md`，其规则同样适用。
+本文件适用于 `dsh-efm-integration` 仓库。开始修改前先阅读本文件；若当前目录链上还有上级 `AGENTS.md`，其规则同样适用。
 
 ## 项目目标
 
-`dsh-integration` 是一个 DeepSeek Harness（DSH）Web 插件组合包，用于在不替换模型、不 fork DSH 的前提下补强以下能力：
+`dsh-efm-integration` 是一个 DeepSeek Harness（DSH）Web 插件组合包，用于在不替换模型、不 fork DSH 的前提下补强以下能力：
 
-- Codex 风格的编码行为与验证纪律；
+- 编码行为与验证纪律；
 - Skill 触发路由和常驻 Skill；
 - 工具执行前的 Skill 强制守卫；
 - 内置 PowerShell Skill；
@@ -19,13 +19,16 @@
 
 - `package.json`、`cordis.patch.yml`、`src/`、`client.js` 和 `tests/` 是当前实现。
 - `README.md` 是面向使用者的公开行为说明。
-- 
+- `.dsh_src/` 是可选的 DSH 官方源码只读参考，固定到与当前依赖一致的
+  `dsh-v0.2.3-alpha.2` 标签和提交
+  `4b399c39a6d1479cd84ca591b4d7c88e24d38a96`。该目录只用于查上游实现、
+  接口契约和运行隔离集成验证，不属于本插件仓库的发布源码。
 ## 仓库结构
 
 ```text
 src/
   index.ts              DSH 裸包根入口；负责挂载浏览器端
-  prompt/               Codex 式提示契约
+  prompt/               编码提示契约
   skill-router/         Skill 路由增强
   skill-guard/          tools/pre-execute 强制守卫
   verification/         编辑后的验证提示
@@ -48,12 +51,12 @@ Host 代码使用 TypeScript 构建到 `lib/`。`client.js` 是手工维护的�
 3. DSH 只把浏览器端挂到 Loader 中“裸包名”那一行。根入口继续导出 `lib/index.js`，`cordis.patch.yml` 必须保留：
 
    ```yaml
-   - id: codex-parity-client-anchor
-     name: 'dsh-codex-parity'
+   - id: dsh-efm-integration-client-anchor
+     name: 'dsh-efm-integration'
    ```
 
    删除该根行后，子路径插件仍可能工作，但侧栏按钮和其他 Client 贡献不会出现在页面中。
-4. 各 Host 子插件继续使用 `dsh-codex-parity/<subpath>` 行；不要让子路径行承担浏览器挂载职责。
+4. 各 Host 子插件继续使用 `dsh-efm-integration/<subpath>` 行；不要让子路径行承担浏览器挂载职责。
 5. `client.js` 必须调用 `window.__ModuleLoader__.load({ id, factory })`，包 ID 与裸包名一致，并且只 `require` DSH 提供的平台模块。
 6. 新增 Client 贡献时，同时更新浏览器入口、所需注入提示、自动测试和真实 boot 验证。
 7. 所有 Cordis 注册都必须通过 `ctx.effect()`、`ctx.on()` 或相应注册返回的 disposer 管理生命周期；禁止模块级副作用。
@@ -79,7 +82,7 @@ Host 代码使用 TypeScript 构建到 `lib/`。`client.js` 是手工维护的�
 
 这是不可恢复功能，修改时必须维持以下不变量：
 
-- `GET /plugins/dsh-codex-parity/archived-sessions` 只读，返回目标数、归档根数和阻断原因。
+- `GET /plugins/dsh-efm-integration/archived-sessions` 只读，返回目标数、归档根数和阻断原因。
 - `POST` 必须要求 DSH 认证、同源请求和明确的确认头；修改端点时不要弱化这些检查。
 - 浏览器必须无条件显示“删除后无法恢复”的二次确认。
 - 只要任一目标 Session 正在运行、仍有可用 Agent、使用非 JSONL 持久化或路径不符合 DSH Session 目录约定，就整批拒绝。
@@ -98,6 +101,19 @@ Host 代码使用 TypeScript 构建到 `lib/`。`client.js` 是手工维护的�
 - PowerShell 任务先检查 `PSVersion` 和 `PSEdition`；除非明确依赖 PowerShell 7，脚本按 Windows PowerShell 5.1 语法编写。
 - 依赖、缓存、临时数据和测试 HOME 保持在仓库内，不要默认写入 `C:\Users\<user>\.dsh` 或其他用户目录。
 - 不提交密钥、token、凭据、Session 日志或本地 profile。
+
+需要本地 DSH 源码时，在仓库根目录执行：
+
+```powershell
+git clone --depth 1 --branch dsh-v0.2.3-alpha.2 `
+  https://github.com/deepseek-ai/deepseek-harness.git .dsh_src
+```
+
+`.dsh_src/` 必须保持忽略且不进入本包 tarball，也不手工提交。默认不要修改
+上游源码；如确需验证上游变更，使用独立分支或临时 worktree，并在完成后清理。
+`.dsh_src/` 中存在自己的 `AGENTS.md` 时，在进入该目录工作前必须同时阅读其规则。
+仓库测试命令必须继续排除 `.dsh_src/`，避免本项目的 `pnpm test` 意外运行完整
+上游测试套件。
 
 推荐环境：
 
@@ -133,7 +149,7 @@ pnpm exec vitest run tests/<name>.test.ts
 - Host 行为：测试真实依赖边界、状态变化和失败路径，不仅断言 mock 被调用。
 - Client 配置：`tests/client-anchor.test.ts` 必须通过，确保根导出和裸包 Loader 行同时存在。
 - `client.js`：至少验证其可被 Module Loader 解析，并注册预期的 `main`/`sidebar.panellist` 贡献。
-- 真实 DSH 验证：检查 `dsh --dump-config`，启动隔离 Web profile，确认 HTML boot 图包含 `dsh-codex-parity/client.js`，并确认该 URL 返回成功。
+- 真实 DSH 验证：检查 `dsh --dump-config`，启动隔离 Web profile，确认 HTML boot 图包含 `dsh-efm-integration/client.js`，并确认该 URL 返回成功。
 - UI 行为：确认加载、空状态、禁用条件、阻断原因、二次确认和错误展示。
 - 发布包：检查 tarball 包含 `client.js`、`cordis.patch.yml`、`lib/` 和 `skills/`，并记录 SHA-256。
 - 不要用源码字符串搜索代替运行时验证；配置关键字串测试仅用于守护 DSH 明确的加载契约。
