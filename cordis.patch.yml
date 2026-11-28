@@ -1,4 +1,7 @@
 - insert:
+    - id: codex-parity-client-anchor
+      name: 'dsh-codex-parity'
+
     - id: codex-parity-archive-cleaner
       name: 'dsh-codex-parity/archive-cleaner'
 
