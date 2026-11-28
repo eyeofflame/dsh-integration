@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-parity",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A DSH plugin bundle that adds Codex-style coding discipline, skill routing, and verification gates.",
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,8 @@
     "lib",
     "cordis.patch.yml",
     "README.md",
-    "docs/mcp-on-demand.md"
+    "docs/mcp-on-demand.md",
+    "skills"
   ],
   "exports": {
     "./prompt": {
@@ -22,6 +23,14 @@
     "./verification": {
       "types": "./lib/verification/index.d.ts",
       "default": "./lib/verification/index.js"
+    },
+    "./bundled-skill": {
+      "types": "./lib/bundled-skill/index.d.ts",
+      "default": "./lib/bundled-skill/index.js"
+    },
+    "./skill-guard": {
+      "types": "./lib/skill-guard/index.d.ts",
+      "default": "./lib/skill-guard/index.js"
     }
   },
   "scripts": {
@@ -39,6 +48,9 @@
   "engines": {
     "dsh": ">=0.2.3-alpha.2 <0.3.0",
     "node": ">=22.13"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.2.0-alpha.1",
@@ -83,7 +95,6 @@
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0",
-    "yaml": "2.9.1",
     "zod": "4.6.6"
   },
   "packageManager": "pnpm@10.18.3"

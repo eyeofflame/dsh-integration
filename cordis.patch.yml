@@ -5,5 +5,15 @@
     - id: codex-parity-skill-router
       name: 'dsh-codex-parity/skill-router'
 
+    - id: codex-parity-bundled-skill
+      name: 'dsh-codex-parity/bundled-skill'
+
+    - id: codex-parity-skill-guard
+      name: 'dsh-codex-parity/skill-guard'
+      config:
+        requiredSkillsByTool:
+          pwsh:
+            - powershell-usage
+
     - id: codex-parity-verification
       name: 'dsh-codex-parity/verification'

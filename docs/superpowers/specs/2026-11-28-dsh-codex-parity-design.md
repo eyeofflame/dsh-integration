@@ -41,6 +41,19 @@ At each pre-step it:
 
 The native `@deepseek-ai/dsh-tool-skill` remains responsible for the standard catalog and `skill` tool. This module supplements rather than replaces it.
 
+### `bundled-skill`
+
+Registers the packaged `powershell-usage` Skill and its references through a runtime SkillProvider. The Skill remains available without a copy under `~/.agents/skills`, `~/.dsh/skills`, or a project directory.
+
+### `skill-guard`
+
+Enforces configured tool/Skill prerequisites at `tools/pre-execute`.
+
+- The default bundle rule requires `powershell-usage` before `pwsh`.
+- Successful `skill` calls, explicit user invocation, resident Skill injection, and resumed-session history satisfy the prerequisite.
+- Downstream permission denials remain authoritative.
+- Missing Skill definitions fail explicitly instead of silently disabling the guard.
+
 ### `verification`
 
 Observes real tool executions and the turn-stop boundary.
@@ -84,4 +97,6 @@ agent/turn-stopping -> one corrective verification steer if needed
 - A resident Skill body is injected once and not duplicated at the next step.
 - A file mutation without verification produces one corrective steer.
 - A successful recognized verification command suppresses the steer.
+- The bundled PowerShell Skill is discoverable without a user-directory copy.
+- `pwsh` is denied before the required Skill body is present and allowed afterward.
 - The output is packaged as an installable `dsh` bundle with `engines.dsh`.

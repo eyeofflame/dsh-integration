@@ -2,10 +2,11 @@
 
 `dsh-codex-parity` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
 
-It adds three focused layers:
+It adds four focused layers:
 
 - a compact Codex-style operating contract;
 - enhanced Skill routing with `whenToUse` and always-load Skill bodies;
+- a bundled PowerShell syntax Skill with a hard pre-tool guard;
 - a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence.
 
 It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness checkout.
@@ -60,6 +61,36 @@ Alternatively, configure the module directly:
 ```
 
 The body is injected once and refreshed only when the visible resident Skill content changes.
+
+## Bundled PowerShell Skill
+
+The bundle includes `powershell-usage` under `skills/powershell-usage/`, together with its syntax and edition-comparison references. This makes the Skill available even when the user directory does not contain a copy.
+
+The bundled Skill is marked `always-load`, so its instructions enter the session before the first tool decision.
+
+## Skill Guard
+
+`skill-guard` enforces a hard precondition at `tools/pre-execute`. The default rule is:
+
+```yaml
+requiredSkillsByTool:
+  pwsh:
+    - powershell-usage
+```
+
+If a tool requires a Skill that is not loaded, the call is denied before execution. The model receives the exact Skill name and is expected to call `skill`, follow the instructions, and retry. Successful `skill` calls, explicit user Skill invocations, bundled resident Skills, and resumed-session history all satisfy the guard.
+
+Additional rules can be configured:
+
+```yaml
+- id: codex-parity-skill-guard
+  config:
+    requiredSkillsByTool:
+      pwsh:
+        - powershell-usage
+      some_other_tool:
+        - required-skill-name
+```
 
 ## Verification gate
 
