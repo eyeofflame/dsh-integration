@@ -92,6 +92,11 @@ export class MockAdapter extends LlmAdapter {
     super()
   }
 
+  /** Append scripted responses for later turns of the same test. */
+  enqueue(...entries: StreamChunk[][]): void {
+    this.script.push(...entries)
+  }
+
   override resolveModel(provider: string, model: string) {
     return Promise.resolve({
       provider,

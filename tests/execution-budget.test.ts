@@ -44,23 +44,30 @@ async function registerClockTool(harness: AgentHarness, advanceMs: number): Prom
   }))
 }
 
-/** Register a tool that steers one operator message into the next step. */
-async function registerSteerTool(harness: AgentHarness, text: string): Promise<void> {
+/** Register a tool that steers its `note` argument in as an operator message. */
+async function registerSteerTool(harness: AgentHarness): Promise<void> {
   harness.ctx.tools.register(defineContentToolFixture({
     name: 'steer',
     description: 'Queue an operator message for the next step.',
     parameters: {
-      note: { type: 'string', required: true, description: 'Ignored; the fixture owns the text' },
+      note: { type: 'string', required: true, description: 'Operator message text' },
     },
-    async execute(_args, exec) {
+    async execute(args, exec) {
       if (exec.agent === undefined) throw new Error('steer tool requires an agent')
       exec.agent.steer(createUserMessage({
-        content: [{ type: 'text', text }],
+        content: [{ type: 'text', text: args.note }],
         source: { kind: 'user' },
       }))
       return [{ type: 'text', text: 'steered' }]
     },
   }))
+}
+
+/** Text of the messages currently waiting as next-step input. */
+function pendingStepTexts(agent: Agent): string[] {
+  return agent.inbox.nextStep.flatMap(message => message.content
+    .filter(block => block.type === 'text')
+    .map(block => (block.type === 'text' ? block.text : '')))
 }
 
 function useFakeClock(): void {
@@ -189,7 +196,7 @@ describe('execution budget', () => {
     context = harness.ctx
     await harness.ctx.plugin(ExecutionBudget, { softStepLimit: 1, hardStepLimit: 2 })
     await registerWriteTool(harness)
-    await registerSteerTool(harness, note)
+    await registerSteerTool(harness)
     const agent = await harness.createAgent()
 
     await harness.runPrompt(agent, 'implement the change')
@@ -202,6 +209,34 @@ describe('execution budget', () => {
         && JSON.stringify(event.data).includes(note))
     expect(delivered).toBe(true)
     expect(turnEnds(agent)).toEqual(['blocked'])
+  })
+
+  it('re-queues input claimed after the one-shot final step', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('w1', 'write', { path: 'a.ts' }),
+      toolCallResponse('s2', 'steer', { note: 'queued in the last allowed step' }),
+      toolCallResponse('s3', 'steer', { note: 'queued in the final step' }),
+    ])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    await harness.ctx.plugin(ExecutionBudget, { softStepLimit: 1, hardStepLimit: 2 })
+    await registerWriteTool(harness)
+    await registerSteerTool(harness)
+    const agent = await harness.createAgent()
+
+    await harness.runPrompt(agent, 'implement the change')
+
+    // Step 2 is the last allowed step, step 3 the one-shot extension. Step 4
+    // is refused, and its claimed batch must survive in the inbox.
+    expect(adapter.requests).toHaveLength(3)
+    expect(turnEnds(agent)).toEqual(['blocked'])
+    expect(pendingStepTexts(agent)).toEqual(['queued in the final step'])
+
+    adapter.enqueue(textResponse('next turn'))
+    await harness.runPrompt(agent, 'anything else')
+
+    expect(pendingStepTexts(agent)).toEqual([])
+    expect(requestText(adapter, 3)).toContain('queued in the final step')
   })
 
   it('accepts a disabled soft step or time steer', async () => {

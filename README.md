@@ -153,8 +153,9 @@ DSH claims each step's inbox batch before `agent/pre-step` runs and never
 restores it on rejection, so a hard stop that would drop pending operator input
 instead admits exactly one final step. That step receives a "final step"
 instruction, the operator's message reaches the model, and the following step is
-refused. The turn then ends with reason `blocked`, so the user must send a new
-prompt to continue.
+refused. Input claimed by that refused step is put back into the inbox as
+next-step context, so it opens the next turn instead of disappearing. The turn
+then ends with reason `blocked`, so the user must send a new prompt to continue.
 
 Elapsed time comes from a monotonic clock, so system clock changes do not move
 the budget. The wall-clock limit is only evaluated at step boundaries: one long

@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { UserMessage } from '@deepseek-ai/dsh-session'
 
 export const name = 'dsh-efm-integration-execution-budget'
 export const inject = ['agents']
@@ -49,8 +50,9 @@ const DEFAULTS = {
  * refuses the next step. Because DSH claims a step's inbox batch before
  * `agent/pre-step` runs and never restores it on rejection, a hard stop that
  * would discard claimed input instead admits exactly one final step so the
- * operator's message is delivered, then refuses unconditionally. The budget is
- * checked at step boundaries only, so it never interrupts a running tool.
+ * operator's message is delivered; any later claimed batch is re-queued and
+ * opens the next turn. The budget is checked at step boundaries only, so it
+ * never interrupts a running tool.
  * @param ctx - plugin context owning the listener.
  * @param config - optional budget overrides; invalid values fail at load time.
  */
@@ -96,6 +98,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       ctx.logger.warn(
         `execution-budget: stopping agent "${agent.id}" turn ${turn} at step ${step} (${cause})`,
       )
+      restoreClaimed(agent, messages)
       return { kind: 'reject' }
     }
     if (overHard) state.extended = true
@@ -135,6 +138,25 @@ export function apply(ctx: Context, config: Config = {}): void {
 interface BudgetNotice {
   text: string
   summary: string
+}
+
+/**
+ * Put a claimed batch back into the inbox before rejecting a step. DSH removes
+ * a step's messages from the inbox before `agent/pre-step` runs and never
+ * restores them on rejection, so an unrequeued batch is lost to the model and
+ * to the transcript. Restored items stay pending as next-step context and are
+ * delivered at the start of the next turn. Mirrors the
+ * `@deepseek-ai/dsh-goal-round-driver` restore idiom: newest first prepend
+ * keeps the original order, and an item that is pending again is left alone.
+ * @param agent - agent whose inbox claimed the batch.
+ * @param messages - the batch this step would have carried.
+ */
+function restoreClaimed(agent: Agent, messages: readonly UserMessage[]): void {
+  for (const message of [...messages].reverse()) {
+    if (agent.inbox.nextStep.some(pending => pending.id === message.id)
+      || agent.inbox.nextTurn.some(pending => pending.id === message.id)) continue
+    agent.inbox.prepend('next-step', message)
+  }
 }
 
 function softNotice(
