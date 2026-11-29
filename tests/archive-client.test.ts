@@ -47,6 +47,6 @@ describe('archive cleaner client bundle', () => {
 
     expect(module.name).toBe('dsh-efm-integration-archive-cleaner')
     expect(registrations.map((entry) => (entry as { options: { name: string } }).options.name))
-      .toEqual(['main', 'sidebar.panellist'])
+      .toEqual(['main', 'sidebar.panellist', 'main', 'sidebar.panellist'])
   })
 })

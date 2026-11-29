@@ -2,12 +2,16 @@
 
 `dsh-efm-integration` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
 
-It adds five focused layers:
+It adds nine focused layers:
 
-- a compact coding-agent operating contract;
+- a compact, action-first coding-agent execution contract;
 - enhanced Skill routing with `whenToUse` and always-load Skill bodies;
 - a bundled PowerShell syntax Skill with a hard pre-tool guard;
 - a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence;
+- an execution budget that bounds one turn's step count and wall-clock time;
+- a reasoning budget that cancels one runaway reasoning stream and omits older replayed reasoning;
+- a command guard that refuses blocking sleeps and filesystem-root scans;
+- a sidebar page that manages local LSP language servers;
 - a sidebar maintenance page that permanently deletes archived Sessions.
 
 It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness checkout.
@@ -113,6 +117,116 @@ Customize them when your project uses different commands:
 ```
 
 The reminder is advisory and limited to one continuation per turn by default.
+
+## Execution budget
+
+`execution-budget` bounds one turn so a self-verifying model cannot keep
+exploring indefinitely. At the soft limit it adds one model-visible
+convergence message; at the hard limit it refuses the next step. The budget is
+checked at step boundaries, so it never interrupts a running tool.
+
+```yaml
+- id: dsh-efm-integration-execution-budget
+  config:
+    softStepLimit: 25
+    hardStepLimit: 50
+    softTurnMinutes: 10
+    hardTurnMinutes: 25
+```
+
+Raise the limits for long, genuinely multi-phase work. `hardStepLimit` must be
+greater than `softStepLimit`, and `hardTurnMinutes` greater than
+`softTurnMinutes`.
+
+## Reasoning budget
+
+`reasoning-budget` watches the public assistant stream. If one model attempt
+emits more than `maxStepReasoningChars` of reasoning, the turn is cancelled with
+a hook reason; the next user turn starts normally.
+
+When the accumulated reasoning history exceeds `maxSessionReasoningChars`, the
+plugin records a durable message projection. With `historyReplay: omit`,
+reasoning in assistant messages older than the latest `historyKeepRecent`
+messages is replaced by a fixed placeholder in later model requests. The
+assistant message, its block order, its tool calls, and every tool result stay
+unchanged; the stale provider replay signature is removed so it cannot be sent
+with text it no longer describes.
+
+```yaml
+- id: dsh-efm-integration-reasoning-budget
+  config:
+    maxStepReasoningChars: 32000
+    maxSessionReasoningChars: 80000
+    historyReplay: omit
+    historyKeepRecent: 2
+```
+
+Set `maxStepReasoningChars` or `maxSessionReasoningChars` to `0` to disable that
+check. Set `historyReplay: off` to keep the provider history untouched; the
+plugin then adds one advisory per turn instead. The plugin never changes the
+selected model or reasoning effort.
+
+`historyReplay: omit` keeps every reasoning block structurally present, but a
+provider that validates the original reasoning text or signature could reject
+the request. If that happens, start a new Session with `historyReplay: off`;
+messages in a Session that already recorded a projection keep that durable
+decision.
+
+The omission is a durable Session event. A Session that contains one needs this
+plugin's projection to derive history; removing the plugin makes that Session
+refuse further derivation until the projection is restored. `historyReplay:
+off` does not undo events already recorded.
+
+## Command guard
+
+`command-guard` refuses a foreground shell call before execution when it waits
+with `sleep`/`Start-Sleep` for at least `maxSleepSeconds`, or scans a filesystem
+root. A call that sets `run_in_background: true` is allowed by default.
+
+```yaml
+- id: dsh-efm-integration-command-guard
+  config:
+    maxSleepSeconds: 30
+    denyRootScans: true
+    allowBackground: true
+    extraDenyPatterns: []
+```
+
+The denial names the supported alternative: a background job with
+`job_output`, an explicit `timeoutMs`, or a narrower path.
+
+## LSP language servers
+
+DSH ships the `dsh-lsp` capability seam, the `dsh-lsp-stdio` provider, and the
+model-facing `dsh-tool-lsp` tool, but the default web bundle does not mount them.
+This bundle mounts all three and adds **LSP 语言服务器** to the sidebar.
+
+The page manages a JSON list at
+`$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json`. Each entry is mounted
+as one independent `dsh-lsp-stdio` child, so removing it disposes only that
+provider. Entries cannot claim the same file extension.
+
+Add a server with:
+
+- **name** — stable slug (`^[a-z0-9][a-z0-9-]{0,63}$`);
+- **command** — executable name or absolute path, launched without a shell;
+- **args** — space-separated arguments;
+- **extensions** — one `.ext=languageId` mapping per line.
+
+The page shows whether each provider mounted. Language-server processes start
+lazily on the first matching `lsp` query in a workspace; adding a server does
+not start it.
+
+This is code execution: the command runs with the DSH process's filesystem and
+process authority. Only add trusted executables. The route requires owner
+access, a same-origin request, and the explicit
+`x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE` header; the browser asks for
+confirmation before every add or remove. The page does not accept environment
+variables or secrets.
+
+The bundle does not install language servers. When no provider claims a file
+extension, the `lsp` tool reports `LSP_UNAVAILABLE`; ordinary `search` and
+`read` remain available.
 
 ## Clear archived Sessions
 

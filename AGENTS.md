@@ -14,10 +14,35 @@
 - 工具执行前的 Skill 强制守卫；
 - 内置 PowerShell Skill；
 - 编辑后的 Verification Gate；
+- 单轮执行预算（Execution Budget）；
+- 单步推理预算（Reasoning Budget）；
+- 阻塞命令守卫（Command Guard）；
+- LSP 语言服务器的可视化管理与动态 provider；
 - 归档 Session 的永久清理界面。
 
 优先实现窄、可验证、可卸载的插件扩展。不要用全局 monkey patch、隐藏的
 `window`/`globalThis` 单例或对 DSH 内部私有状态的直接修改来绕过扩展点。
+
+## 执行预算与防过度思考
+
+DSH 在 high effort 下会把 reasoning 回灌到后续请求。本仓库默认启用
+`execution-budget`、`reasoning-budget` 和 `command-guard`，目标是让代理在
+证据足够时停止，而不是无限自证。
+
+- 单轮软预算 25 步 / 10 分钟，硬预算 50 步 / 25 分钟；到软限先收敛并总结，
+  到硬限拒绝下一步。
+- 单步 reasoning 超过 32k 字符会被中止。
+- 会话 reasoning 超过 80k 字符时，最近 2 条 assistant 之外的 reasoning 会被
+  替换为占位符；设置 `historyReplay: off` 可停止产生新的投影事件。
+- `historyReplay: omit` 写入持久 Session 事件；使用过该事件的 Session 需要本
+  插件注册的 projection 才能继续派生历史，卸载插件前必须确认这些 Session 不再
+  需要恢复。
+- 不自动修改模型或 reasoning effort；推理档位始终由用户选择。
+- 简单任务直接动手，不要先写多阶段计划；证据足够立即停止。
+- 同一命令失败最多重试 2 次；不要重复验证已经通过的检查。
+- 长命令使用 `run_in_background` 或明确的 `timeoutMs`；不要用 `sleep` 等待。
+- 不要扫描文件系统根目录；先缩小到仓库或子目录。
+- 修改这些阈值或规则时，同步更新测试、README 和本文件。
 
 ## 硬性前置条件：先准备 DSH 源码
 
@@ -148,6 +173,10 @@ src/
   skill-router/         Skill 路由增强
   skill-guard/          tools/pre-execute 强制守卫
   verification/         编辑后的验证提示
+  execution-budget/     单轮步数与墙钟预算
+  reasoning-budget/     单步 reasoning 中止与会话提醒
+  command-guard/        tools/pre-execute 阻塞命令守卫
+  lsp-servers/          侧栏 LSP 服务器管理与动态 provider
   bundled-skill/        内置 Skill 注册
   archive-cleaner/      归档 Session 检查、删除和 HTTP 路由
 client.js               DSH Module Loader 浏览器端
@@ -211,8 +240,38 @@ Prompt、Skill 名称和描述、工具错误、确认文案及验证提醒都�
 - Verification Gate 是提醒机制，不得伪造验证结果，不得把未执行的测试或构建
   写成通过。
 - 无法执行验证时必须明确写出原因和剩余未验证项。
+- Execution Budget 必须在 `agent/pre-step` 到达硬限时实际拒绝下一步，不能只
+  靠提示词；软限提示每轮最多一次。
+- Reasoning Budget 必须在 `agent/assistant-stream` 实际取消超限的模型尝试；
+  不得自动修改用户选择的模型或 reasoning effort。
+- Reasoning Budget 的历史投影必须保留消息身份、block 顺序、tool call 和
+  tool result；不得删除消息，并且必须去掉与改写文本不再匹配的 replay
+  signature。
+- Command Guard 必须在 `tools/pre-execute` 拒绝阻塞命令，并在拒绝原因中给出
+  `run_in_background`、`timeoutMs` 或缩小路径的可行替代。
+- 挂载 `dsh-tool-lsp` 后，`lsp` 工具和它的系统提示会进入模型上下文；没有
+  匹配 provider 时必须以 `LSP_UNAVAILABLE` 失败，不能伪造导航结果。
 - MCP 优化默认只写文档或给出显式配置示例；未经用户要求，不自动改写真实
   profile、凭据或 MCP 配置。
+
+## LSP 服务器管理的安全边界
+
+LSP 页面会让 DSH 启动用户指定的可执行文件，属于代码执行能力。任何修改都必须
+维持以下不变量：
+
+- `GET /plugins/dsh-efm-integration/lsp-servers` 只读；`POST` 必须要求 owner
+  权限、同源请求和 `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`。
+- 浏览器在添加和删除前都必须显示“命令会以 DSH 进程权限执行”的确认。
+- 命令通过 `dsh-lsp-stdio` 直接 spawn，不经过 shell；不要接受或转发用户凭据、
+  `DSH_*` 环境变量或 secret。
+- 配置持久化在 `$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json`，写入
+  权限为 0600；不要在 UI 或错误信息中回显完整敏感路径。
+- 每个服务器挂载一个独立 `dsh-lsp-stdio` 子插件；删除时必须 dispose 对应
+  provider，不得清空其他 provider。
+- 同一扩展名只能由一个服务器声明；冲突必须在保存前拒绝。
+- 不得自动安装语言服务器，也不得在测试中启动真实语言服务器进程。
+- 测试必须覆盖配置校验、扩展名冲突、持久化往返，以及源码 DSH 中的
+  add/list/remove 动态 provider 行为。
 
 ## 归档 Session 清理的安全边界
 
@@ -244,11 +303,12 @@ Prompt、Skill 名称和描述、工具错误、确认文案及验证提醒都�
 修复 bug 时不得先改实现再补测试。窄范围迭代可以运行：
 
 ```powershell
-pnpm exec vitest run --exclude .dsh_src/** tests/<name>.test.ts
+pnpm exec vitest run tests/<name>.test.ts
 ```
 
-`package.json#scripts.test` 必须保留 `.dsh_src` 排除参数，避免本项目的
-`pnpm test` 递归运行完整上游测试套件。
+`package.json#scripts.test` 和 `vitest.config.ts` 必须保留 `.dsh_src`、
+`.test-tmp`、`.pnpm-*`、`.npm-cache` 与 `.pack` 排除项，避免本项目的
+`pnpm test` 递归运行完整上游测试套件或依赖/打包临时副本。
 
 ## 完整测试
 
@@ -375,6 +435,10 @@ ignored 文件复制进去冒充干净 clone。
 
 - [ ] 实际代码修改开始前 `.dsh_src` 已存在并固定在正确标签。
 - [ ] 相关失败测试先出现，修复后通过。
+- [ ] Execution、Reasoning、Command Guard 的阻断行为和模型可见文案都有测试
+      覆盖，且没有自动修改 reasoning effort。
+- [ ] LSP 页面的配置校验、扩展名冲突、持久化和动态 provider add/remove 都已
+      验证，且没有自动安装或启动真实语言服务器。
 - [ ] `pnpm test`、`pnpm run typecheck` 和 `pnpm run build` 全部通过。
 - [ ] 源码 DSH 的 `--dump-config`、Web boot、Client URL 和 UI 行为已验证。
 - [ ] tarball 内容和 SHA-256 已检查。

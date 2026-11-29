@@ -21,6 +21,8 @@ describe('integration prompt', () => {
 
     const text = renderPrompt(await context.systemPrompt.assemble())
 
+    expect(text).toContain('Act first')
+    expect(text).toContain('Stop when evidence is sufficient')
     expect(text).toContain('Inspect the repository before making assumptions')
     expect(text).toContain('When a skill trigger matches, load and follow that skill')
     expect(text).toContain('Prefer the narrowest MCP tool surface')

@@ -34,9 +34,43 @@ describe('client module anchor', () => {
       name: packageJson.name,
     })
     expect(entries.every(entry => entry.id.startsWith(`${packageJson.name}-`))).toBe(true)
+    const hostDependencies = new Set(['@deepseek-ai/dsh-lsp', '@deepseek-ai/dsh-tool-lsp'])
     expect(entries.every(entry => (
-      entry.name === packageJson.name || entry.name.startsWith(`${packageJson.name}/`)
+      entry.name === packageJson.name
+      || entry.name.startsWith(`${packageJson.name}/`)
+      || hostDependencies.has(entry.name)
     ))).toBe(true)
+  })
+
+  it('mounts each guard row and publishes its subpath export', async () => {
+    const packageJson = JSON.parse(
+      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as {
+      exports: Record<string, unknown>
+    }
+    const patches = parse(
+      await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8'),
+    ) as Array<{ insert: PatchEntry[] }>
+    const entries = patches.flatMap(patch => patch.insert)
+
+    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard', 'lsp-servers']) {
+      expect(entries.some(entry => (
+        entry.id === `dsh-efm-integration-${moduleName}`
+        && entry.name === `dsh-efm-integration/${moduleName}`
+      ))).toBe(true)
+      expect(packageJson.exports[`./${moduleName}`]).toEqual({
+        types: `./lib/${moduleName}/index.d.ts`,
+        default: `./lib/${moduleName}/index.js`,
+      })
+    }
+  })
+
+  it('ships the LSP server sidebar page and its confirmation contract', async () => {
+    const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+    expect(client).toContain('dsh-efm-integration-lsp-servers')
+    expect(client).toContain('/plugins/dsh-efm-integration/lsp-servers')
+    expect(client).toContain('LSP 语言服务器')
+    expect(client).toContain('LSP_SERVER_CHANGE')
   })
 
   it('describes the product without the retired Codex branding', async () => {

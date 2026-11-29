@@ -41,13 +41,29 @@
     "./skill-guard": {
       "types": "./lib/skill-guard/index.d.ts",
       "default": "./lib/skill-guard/index.js"
+    },
+    "./execution-budget": {
+      "types": "./lib/execution-budget/index.d.ts",
+      "default": "./lib/execution-budget/index.js"
+    },
+    "./reasoning-budget": {
+      "types": "./lib/reasoning-budget/index.d.ts",
+      "default": "./lib/reasoning-budget/index.js"
+    },
+    "./command-guard": {
+      "types": "./lib/command-guard/index.d.ts",
+      "default": "./lib/command-guard/index.js"
+    },
+    "./lsp-servers": {
+      "types": "./lib/lsp-servers/index.d.ts",
+      "default": "./lib/lsp-servers/index.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "prepare": "pnpm run build",
-    "test": "vitest run --exclude .dsh_src/**",
-    "test:watch": "vitest --exclude .dsh_src/**",
+    "test": "vitest run --exclude '.dsh_src/**' --exclude '.test-tmp/**' --exclude '.pnpm-home/**' --exclude '.pnpm-store/**' --exclude '.pnpm-cache/**' --exclude '.npm-cache/**' --exclude '.pack/**'",
+    "test:watch": "vitest --exclude '.dsh_src/**' --exclude '.test-tmp/**' --exclude '.pnpm-home/**' --exclude '.pnpm-store/**' --exclude '.pnpm-cache/**' --exclude '.npm-cache/**' --exclude '.pack/**'",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dsh": {
@@ -67,6 +83,10 @@
     "node": ">=22.13"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-home-paths": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-lsp": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-lsp-stdio": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-tool-lsp": "0.2.3-alpha.2",
     "yaml": "2.9.1"
   },
   "peerDependencies": {

@@ -23,3 +23,34 @@
 
     - id: dsh-efm-integration-verification
       name: 'dsh-efm-integration/verification'
+
+    - id: dsh-efm-integration-execution-budget
+      name: 'dsh-efm-integration/execution-budget'
+      config:
+        softStepLimit: 25
+        hardStepLimit: 50
+        softTurnMinutes: 10
+        hardTurnMinutes: 25
+
+    - id: dsh-efm-integration-reasoning-budget
+      name: 'dsh-efm-integration/reasoning-budget'
+      config:
+        maxStepReasoningChars: 32000
+        maxSessionReasoningChars: 80000
+        historyReplay: omit
+        historyKeepRecent: 2
+
+    - id: dsh-efm-integration-command-guard
+      name: 'dsh-efm-integration/command-guard'
+      config:
+        maxSleepSeconds: 30
+        denyRootScans: true
+
+    - id: dsh-efm-integration-lsp
+      name: '@deepseek-ai/dsh-lsp'
+
+    - id: dsh-efm-integration-tool-lsp
+      name: '@deepseek-ai/dsh-tool-lsp'
+
+    - id: dsh-efm-integration-lsp-servers
+      name: 'dsh-efm-integration/lsp-servers'
