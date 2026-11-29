@@ -117,6 +117,15 @@ config and the corresponding tests.
 - `tests/support/harness.ts` mounts the real DSH agent loop with a scripted
   `MockAdapter`. Scripts are consumed in order and throw when exhausted. Dispose
   `ctx.fiber` in `afterEach`.
+- `execution-budget` measures elapsed time with the monotonic `performance.now()`.
+  Its wall-clock tests install `vi.useFakeTimers({ toFake: ['performance'] })` and
+  advance the clock from a registered tool, then restore real timers in
+  `afterEach`. Do not reintroduce `Date.now()` for elapsed time: a system clock
+  jump would move the budget and can reject a turn's first step.
+- A rejected `agent/pre-step` does not restore the inbox batch DSH already
+  claimed, so `execution-budget` admits one final step when claimed input is
+  pending. Any future step-level gate must preserve claimed messages the same way
+  or it will silently drop operator input.
 - Endpoint tests use fake request/response objects or temp session directories;
   they do not start a real web server or language server.
 - `tests/archive-client.test.ts` runs `client.js` in a Node `vm` with a stubbed
