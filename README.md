@@ -132,8 +132,8 @@ The reminder is advisory and limited to one continuation per turn by default.
 ## Execution budget
 
 `execution-budget` bounds one turn at step boundaries, so it never interrupts a
-running tool. The soft limit adds one convergence message; the hard limit refuses
-the next step.
+running tool. The soft limit adds one convergence message; the last allowed step
+announces itself; the hard limit refuses the next step.
 
 ```yaml
 - id: dsh-efm-integration-execution-budget
@@ -144,15 +144,30 @@ the next step.
     hardTurnMinutes: 25
 ```
 
-`hardStepLimit` must be greater than `softStepLimit`, and `hardTurnMinutes` must be
-greater than `softTurnMinutes`. Invalid values fail at plugin load time.
+Set `softStepLimit` or `softTurnMinutes` to `0` to keep only the hard limit.
+`hardStepLimit` must be greater than `softStepLimit`, and `hardTurnMinutes` must
+be greater than `softTurnMinutes`, unless the soft value is `0`. Invalid values
+fail at plugin load time.
+
+DSH claims each step's inbox batch before `agent/pre-step` runs and never
+restores it on rejection, so a hard stop that would drop pending operator input
+instead admits exactly one final step. That step receives a "final step"
+instruction, the operator's message reaches the model, and the following step is
+refused. The turn then ends with reason `blocked`, so the user must send a new
+prompt to continue.
+
+Elapsed time comes from a monotonic clock, so system clock changes do not move
+the budget. The wall-clock limit is only evaluated at step boundaries: one long
+tool call can run past `hardTurnMinutes` and finishes before the next step is
+refused.
 
 ## Reasoning budget
 
 `reasoning-budget` watches the assistant stream. If one model attempt emits more
-than `maxStepReasoningChars` of reasoning, that attempt is cancelled with a hook
-reason. If accumulated reasoning history exceeds `maxSessionReasoningChars`, the
-plugin adds one advisory per turn.
+than `maxStepReasoningChars` of reasoning, that attempt is cancelled. If
+accumulated reasoning history exceeds `maxSessionReasoningChars`, the plugin adds
+one advisory per turn, repeating only after the total grows by one twentieth of
+the threshold.
 
 ```yaml
 - id: dsh-efm-integration-reasoning-budget
@@ -163,6 +178,17 @@ plugin adds one advisory per turn.
 
 Set either character limit to `0` to disable that check. The plugin never changes
 the selected model or reasoning effort.
+
+The limits count characters, not tokens, so a CJK session reaches them at a
+different token cost than an English one. The session advisory sums persisted
+`reasoning` blocks; a provider adapter that discards thinking may make the
+advisory unreliable.
+
+DSH exposes no per-attempt abort, so the per-attempt cap cancels the whole active
+turn with a `hook` cause: interrupted reasoning is persisted, partial tool calls
+are dropped rather than left without results, and queued work survives because
+the cancellation keeps the inbox. The cap also applies to subagent turns, which
+share this process; there is no per-agent exemption.
 
 The plugin does not rewrite historical reasoning. DSH's persistence read path only
 accepts event types in its static catalog; an out-of-repo event without

@@ -38,13 +38,18 @@ const DEFAULT_MAX_STEP_REASONING_CHARS = 32_000
 const DEFAULT_MAX_SESSION_REASONING_CHARS = 80_000
 
 /**
- * Stop a single runaway reasoning stream and warn once when accumulated
- * reasoning history is large. The per-attempt cap uses the public
- * `agent/assistant-stream` notification, so it cancels while the model is
- * still thinking. It never changes the selected model or reasoning effort.
- * It also never writes a durable reasoning-projection event: DSH only loads
- * event types in its static persistence catalog, so an out-of-repo projection
- * event would make the Session unloadable after restart.
+ * Stop a single runaway reasoning stream and warn when accumulated reasoning
+ * history is large. The per-attempt cap reacts to the public
+ * `agent/assistant-stream` notification, so it stops the model while it is
+ * still thinking. DSH exposes no per-attempt abort, so the cap cancels the
+ * whole active turn with a `hook` cause: interrupted reasoning is persisted,
+ * partial tool calls are dropped rather than left without results, and queued
+ * work survives because the cancellation keeps the inbox. The session advisory
+ * repeats only after one twentieth of the threshold in new reasoning, at most
+ * once per turn. The plugin never changes the selected model or reasoning
+ * effort. It also never writes a durable reasoning-projection event: DSH only
+ * loads event types in its static persistence catalog, so an out-of-repo
+ * projection event would make the Session unloadable after restart.
  * @param ctx - plugin context owning the listeners.
  * @param config - optional thresholds; invalid values fail at load time.
  */
@@ -66,6 +71,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   const attempts = new WeakMap<Agent, AttemptBudget>()
   const advisories = new WeakMap<Agent, TurnAdvisory>()
+  const warnedAtChars = new WeakMap<Agent, number>()
 
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
     if (frame.type === 'start') {
@@ -100,7 +106,17 @@ export function apply(ctx: Context, config: Config = {}): void {
 
     const messages = agent.session.deriveMessages()
     const total = reasoningChars(messages)
+    const lastWarned = warnedAtChars.get(agent) ?? 0
     if (total <= maxSessionReasoningChars) return decision
+    // Compaction can shrink history below the last advisory; re-base the water
+    // mark so later growth re-arms the advisory instead of staying silent.
+    if (total < lastWarned) {
+      warnedAtChars.set(agent, total)
+      return decision
+    }
+    // Re-arm only after meaningful growth, so an unchanged history does not
+    // repeat the same advisory on every turn.
+    if (total - lastWarned < Math.max(1, Math.floor(maxSessionReasoningChars / 20))) return decision
 
     let advisory = advisories.get(agent)
     if (advisory === undefined || advisory.turn !== turn) {
@@ -110,6 +126,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (advisory.warned) return decision
 
     advisory.warned = true
+    warnedAtChars.set(agent, total)
     return {
       ...decision,
       messages: [
