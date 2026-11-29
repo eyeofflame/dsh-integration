@@ -37,8 +37,6 @@
       config:
         maxStepReasoningChars: 32000
         maxSessionReasoningChars: 80000
-        historyReplay: omit
-        historyKeepRecent: 2
 
     - id: dsh-efm-integration-command-guard
       name: 'dsh-efm-integration/command-guard'

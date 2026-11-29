@@ -1,14 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import * as ReasoningBudget from '../src/reasoning-budget/index.js'
-import { REASONING_OMITTED } from '../src/reasoning-budget/replay-projection.js'
 import { createAgentHarness, requestText } from './support/harness.js'
 import {
   MockAdapter,
   reasoningAndTextResponse,
-  reasoningAndToolCallResponse,
   reasoningResponse,
   textResponse,
 } from './support/mock-adapter.js'
@@ -58,50 +55,17 @@ describe('reasoning budget', () => {
     expect(requestText(adapter, 1)).toContain('Reasoning context is large')
     expect(requestText(adapter, 1)).toContain('Act on the evidence already gathered')
     expect(agent.model.current()?.reasoningEffort).toBeUndefined()
+    expect(agent.session.snapshotEvents().some(
+      event => String(event.type) === 'dsh-efm-integration/reasoning-replay',
+    )).toBe(false)
   })
 
-  it('omits older historical reasoning while keeping the latest reasoning and tool calls', async () => {
-    const adapter = new MockAdapter([
-      reasoningAndToolCallResponse('a'.repeat(100), 'r1', 'write', { path: 'a.ts' }),
-      reasoningAndToolCallResponse('b'.repeat(100), 'r2', 'write', { path: 'b.ts' }),
-      reasoningAndTextResponse('c'.repeat(100), 'done'),
-    ])
-    const harness = await createAgentHarness(adapter)
+  it('rejects the removed durable history-replay options', async () => {
+    const harness = await createAgentHarness(new MockAdapter([]))
     context = harness.ctx
-    await harness.ctx.plugin(ReasoningBudget, {
-      maxStepReasoningChars: 10_000,
-      maxSessionReasoningChars: 50,
+
+    await expect(harness.ctx.plugin(ReasoningBudget, {
       historyReplay: 'omit',
-      historyKeepRecent: 1,
-    })
-    harness.ctx.tools.register(defineContentToolFixture({
-      name: 'write',
-      description: 'Write a file.',
-      parameters: {
-        path: { type: 'string', required: true, description: 'Target path' },
-      },
-      async execute() {
-        return [{ type: 'text', text: 'written' }]
-      },
-    }))
-    const agent = await harness.createAgent()
-
-    await harness.runPrompt(agent, 'implement the change')
-
-    expect(adapter.requests).toHaveLength(3)
-    const assistants = adapter.requests[2]?.messages.filter(message => message.role === 'assistant') ?? []
-    expect(assistants).toHaveLength(2)
-    expect(assistants[0]?.content.find(block => block.type === 'reasoning')).toMatchObject({
-      type: 'reasoning',
-      text: REASONING_OMITTED,
-    })
-    expect(assistants[1]?.content.find(block => block.type === 'reasoning')).toMatchObject({
-      type: 'reasoning',
-      text: 'b'.repeat(100),
-    })
-    expect(assistants[0]?.content.some(block => block.type === 'tool-call')).toBe(true)
-    expect(agent.session.snapshotEvents().filter(
-      event => event.type === 'dsh-efm-integration/reasoning-replay',
-    )).toHaveLength(1)
+    } as never)).rejects.toThrow('historyReplay/historyKeepRecent are no longer supported')
   })
 })

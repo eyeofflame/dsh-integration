@@ -3,23 +3,14 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, Message } from '@deepseek-ai/dsh-llm'
 
-import { REASONING_OMITTED, reasoningReplayProjection } from './replay-projection.js'
-
 export const name = 'dsh-efm-integration-reasoning-budget'
-export const inject = ['agents', 'sessions']
+export const inject = ['agents']
 
 export interface Config {
   /** Reasoning characters allowed in one model attempt before it is cancelled; 0 disables the cap. */
   maxStepReasoningChars?: number
-  /** Accumulated reasoning characters that trigger history handling; 0 disables history handling. */
+  /** Accumulated reasoning characters that trigger the session advisory; 0 disables it. */
   maxSessionReasoningChars?: number
-  /**
-   * `omit` replaces older historical reasoning with a placeholder; `off` keeps
-   * the provider history untouched and only adds the advisory.
-   */
-  historyReplay?: 'off' | 'omit'
-  /** Trailing assistant messages whose reasoning is preserved when `historyReplay` is `omit`. */
-  historyKeepRecent?: number
 }
 
 interface ReasoningSource {
@@ -47,11 +38,13 @@ const DEFAULT_MAX_STEP_REASONING_CHARS = 32_000
 const DEFAULT_MAX_SESSION_REASONING_CHARS = 80_000
 
 /**
- * Stop a single runaway reasoning stream, omit older historical reasoning when
- * configured, and otherwise warn once when the accumulated reasoning history is
- * large. The per-attempt cap uses the public `agent/assistant-stream`
- * notification, so it cancels while the model is still thinking. It never
- * changes the selected model or reasoning effort.
+ * Stop a single runaway reasoning stream and warn once when accumulated
+ * reasoning history is large. The per-attempt cap uses the public
+ * `agent/assistant-stream` notification, so it cancels while the model is
+ * still thinking. It never changes the selected model or reasoning effort.
+ * It also never writes a durable reasoning-projection event: DSH only loads
+ * event types in its static persistence catalog, so an out-of-repo projection
+ * event would make the Session unloadable after restart.
  * @param ctx - plugin context owning the listeners.
  * @param config - optional thresholds; invalid values fail at load time.
  */
@@ -64,16 +57,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     config.maxSessionReasoningChars ?? DEFAULT_MAX_SESSION_REASONING_CHARS,
     'maxSessionReasoningChars',
   )
-  const historyReplay = config.historyReplay ?? 'off'
-  if (historyReplay !== 'off' && historyReplay !== 'omit') {
-    throw new Error('historyReplay must be "off" or "omit"')
+  const legacy = config as { historyReplay?: unknown; historyKeepRecent?: unknown }
+  if (legacy.historyReplay !== undefined || legacy.historyKeepRecent !== undefined) {
+    throw new Error(
+      'historyReplay/historyKeepRecent are no longer supported: DSH rejects persisted out-of-repo reasoning projection events on reload. Remove these options and run scripts/repair-reasoning-replay.mjs for Sessions created by an earlier version.',
+    )
   }
-  const historyKeepRecent = positiveInteger(config.historyKeepRecent ?? 2, 'historyKeepRecent')
-  if (historyKeepRecent > 1_000) {
-    throw new Error('historyKeepRecent must be at most 1000')
-  }
-
-  ctx.sessions.registerMessageProjection(reasoningReplayProjection)
 
   const attempts = new WeakMap<Agent, AttemptBudget>()
   const advisories = new WeakMap<Agent, TurnAdvisory>()
@@ -113,13 +102,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     const total = reasoningChars(messages)
     if (total <= maxSessionReasoningChars) return decision
 
-    if (historyReplay === 'omit') {
-      if (needsProjection(messages, historyKeepRecent)) {
-        agent.session.append('dsh-efm-integration/reasoning-replay', { keepRecent: historyKeepRecent })
-      }
-      return decision
-    }
-
     let advisory = advisories.get(agent)
     if (advisory === undefined || advisory.turn !== turn) {
       advisory = { turn, warned: false }
@@ -149,19 +131,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 }
 
-function needsProjection(messages: readonly Message[], keepRecent: number): boolean {
-  const assistant = messages.filter(message => message.role === 'assistant')
-  const cutoff = assistant.length - keepRecent
-  if (cutoff <= 0) return false
-  for (let index = 0; index < cutoff; index += 1) {
-    const message = assistant[index]
-    if (message?.content.some(block => block.type === 'reasoning' && block.text !== REASONING_OMITTED)) {
-      return true
-    }
-  }
-  return false
-}
-
 function reasoningChars(messages: readonly Message[]): number {
   let total = 0
   for (const message of messages) {
@@ -176,13 +145,6 @@ function reasoningChars(messages: readonly Message[]): number {
 function nonNegativeInteger(value: number, label: string): number {
   if (!Number.isInteger(value) || value < 0) {
     throw new Error(`${label} must be an integer greater than or equal to 0`)
-  }
-  return value
-}
-
-function positiveInteger(value: number, label: string): number {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${label} must be an integer greater than or equal to 1`)
   }
   return value
 }
