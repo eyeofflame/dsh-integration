@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
+import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -12,6 +13,7 @@ import { clearArchivedSessions, inspectArchivedSessions } from './core.js'
 export const name = 'dsh-efm-integration-archive-cleaner'
 export const inject = [
   'webServer',
+  'connection',
   'workspaceRegistry',
   'sessionController',
   'sessionPersistence',
@@ -25,6 +27,11 @@ const CONFIRM_VALUE = 'DELETE_ALL_ARCHIVED'
 export function apply(ctx: Context): void {
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
+      const rejection = ctx.connection.requestRejection(req)
+      if (rejection !== undefined) {
+        writeText(res, rejection, rejection === 401 ? 'unauthorized' : 'forbidden')
+        return
+      }
       if (req.method === 'GET') {
         const currentPlan = await planArchivedSessions(ctx)
         writeJson(res, 200, {
@@ -56,7 +63,7 @@ export function apply(ctx: Context): void {
   }
 
   ctx.effect(
-    () => ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'required', handler }),
+    () => ctx.webServer.register({ kind: 'exact', path: ROUTE, handler }),
     'dsh-efm-integration: archived Session cleaner route',
   )
 }
@@ -105,6 +112,15 @@ function sameOrigin(req: IncomingMessage): boolean {
   } catch {
     return false
   }
+}
+
+function writeText(res: ServerResponse, status: number, body: string): void {
+  res.writeHead(status, {
+    'cache-control': 'no-store',
+    'content-type': 'text/plain; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+  })
+  res.end(body)
 }
 
 function writeJson(res: ServerResponse, status: number, value: unknown): void {

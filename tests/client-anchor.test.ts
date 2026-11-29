@@ -34,15 +34,13 @@ describe('client module anchor', () => {
       name: packageJson.name,
     })
     expect(entries.every(entry => entry.id.startsWith(`${packageJson.name}-`))).toBe(true)
-    const hostDependencies = new Set(['@deepseek-ai/dsh-lsp', '@deepseek-ai/dsh-tool-lsp'])
     expect(entries.every(entry => (
       entry.name === packageJson.name
       || entry.name.startsWith(`${packageJson.name}/`)
-      || hostDependencies.has(entry.name)
     ))).toBe(true)
   })
 
-  it('mounts each guard row and publishes its subpath export', async () => {
+  it('mounts each subpath row and publishes its export', async () => {
     const packageJson = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
     ) as {
@@ -53,7 +51,7 @@ describe('client module anchor', () => {
     ) as Array<{ insert: PatchEntry[] }>
     const entries = patches.flatMap(patch => patch.insert)
 
-    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard', 'lsp-servers']) {
+    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard']) {
       expect(entries.some(entry => (
         entry.id === `dsh-efm-integration-${moduleName}`
         && entry.name === `dsh-efm-integration/${moduleName}`
@@ -65,12 +63,12 @@ describe('client module anchor', () => {
     }
   })
 
-  it('ships the LSP server sidebar page and its confirmation contract', async () => {
+  it('ships the archived-session sidebar page and its confirmation contract', async () => {
     const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-    expect(client).toContain('dsh-efm-integration-lsp-servers')
-    expect(client).toContain('/plugins/dsh-efm-integration/lsp-servers')
-    expect(client).toContain('LSP 语言服务器')
-    expect(client).toContain('LSP_SERVER_CHANGE')
+    expect(client).toContain('dsh-efm-integration-archive-cleaner')
+    expect(client).toContain('/plugins/dsh-efm-integration/archived-sessions')
+    expect(client).toContain('清空全部存档会话')
+    expect(client).toContain('DELETE_ALL_ARCHIVED')
   })
 
   it('describes the product without the retired Codex branding', async () => {

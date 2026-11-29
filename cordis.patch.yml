@@ -43,12 +43,3 @@
       config:
         maxSleepSeconds: 30
         denyRootScans: true
-
-    - id: dsh-efm-integration-lsp
-      name: '@deepseek-ai/dsh-lsp'
-
-    - id: dsh-efm-integration-tool-lsp
-      name: '@deepseek-ai/dsh-tool-lsp'
-
-    - id: dsh-efm-integration-lsp-servers
-      name: 'dsh-efm-integration/lsp-servers'

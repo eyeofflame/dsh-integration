@@ -28,7 +28,11 @@ function response() {
     writeHead(nextStatus: number) { status = nextStatus },
     end(chunk: string) { body = chunk },
     result() {
-      return { status, body: JSON.parse(body) as unknown }
+      let parsed: unknown = body
+      try {
+        parsed = JSON.parse(body) as unknown
+      } catch {}
+      return { status, body: parsed }
     },
   }
 }
@@ -37,10 +41,14 @@ describe('archived Session endpoint', () => {
   it('requires explicit confirmation and same-origin POST requests', async () => {
     const parentPath = await sessionDirectory('parent')
     const detached: string[] = []
+    let rejection: number | undefined
     let handler: ((req: unknown, res: unknown) => Promise<void>) | undefined
     let registered: { kind?: string; path?: string } | undefined
     const ctx = {
       effect(callback: () => unknown) { return callback() },
+      connection: {
+        requestRejection() { return rejection },
+      },
       webServer: {
         register(options: { kind?: string; path?: string; handler: typeof handler }) {
           registered = options
@@ -67,6 +75,12 @@ describe('archived Session endpoint', () => {
     expect(handler).toBeTypeOf('function')
     expect(registered?.path).toBe('/plugins/dsh-efm-integration/archived-sessions')
 
+    rejection = 401
+    const unauthenticated = response()
+    await handler!({ method: 'GET', headers: {} }, unauthenticated)
+    expect(unauthenticated.result()).toEqual({ status: 401, body: 'unauthorized' })
+
+    rejection = undefined
     const missingHeader = response()
     await handler!({ method: 'POST', headers: { host: 'localhost:8080', origin: 'http://localhost:8080' } }, missingHeader)
     expect(missingHeader.result()).toEqual({
@@ -100,6 +114,9 @@ describe('archived Session endpoint', () => {
     let handler: ((req: unknown, res: unknown) => Promise<void>) | undefined
     const ctx = {
       effect(callback: () => unknown) { return callback() },
+      connection: {
+        requestRejection() { return undefined },
+      },
       webServer: {
         register(options: { handler: typeof handler }) {
           handler = options.handler

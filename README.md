@@ -1,9 +1,9 @@
 # dsh-efm-integration
 
 `dsh-efm-integration` is a DeepSeek Harness (DSH) plugin bundle that adds coding
-discipline, skill routing, execution limits, LSP management, and archived-session
-maintenance to the same underlying model. It does not replace the model, fork DSH,
-or modify the upstream DeepSeek Harness checkout.
+discipline, skill routing, execution limits, and archived-session maintenance to
+the same underlying model. It does not replace the model, fork DSH, or modify the
+upstream DeepSeek Harness checkout.
 
 ## What it adds
 
@@ -14,9 +14,8 @@ or modify the upstream DeepSeek Harness checkout.
 | `skill-guard` | Denies configured tools until their required skills have been loaded. |
 | `verification` | Emits one corrective steer when a turn edits files without running a recognized verification command. |
 | `execution-budget` | Applies soft and hard step/time limits to one agent turn. |
-| `reasoning-budget` | Cancels a runaway reasoning stream and can omit older replayed reasoning. |
+| `reasoning-budget` | Cancels a runaway reasoning stream and warns when accumulated reasoning is large. |
 | `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
-| `lsp-servers` | Adds a sidebar page that manages local stdio LSP servers and their providers. |
 | `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
 | `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
 
@@ -26,8 +25,8 @@ to load both halves.
 
 ## Requirements
 
-- DSH `>=0.2.3-alpha.2 <0.3.0`
-- Node.js `>=22.13`
+- DSH `>=0.2.2-rc.5 <0.3.0`
+- Node.js `>=24.9.0`
 - pnpm `10.18.3` when building from source
 
 ## Install
@@ -153,30 +152,40 @@ greater than `softTurnMinutes`. Invalid values fail at plugin load time.
 `reasoning-budget` watches the assistant stream. If one model attempt emits more
 than `maxStepReasoningChars` of reasoning, that attempt is cancelled with a hook
 reason. If accumulated reasoning history exceeds `maxSessionReasoningChars`, the
-plugin either adds one advisory per turn or records a durable history projection.
+plugin adds one advisory per turn.
 
 ```yaml
 - id: dsh-efm-integration-reasoning-budget
   config:
     maxStepReasoningChars: 32000
     maxSessionReasoningChars: 80000
-    historyReplay: omit
-    historyKeepRecent: 2
 ```
 
-With `historyReplay: omit`, reasoning in assistant messages older than the latest
-`historyKeepRecent` messages is replaced by a fixed placeholder in later requests.
-The assistant message, block order, tool calls, and tool results stay unchanged;
-the stale provider replay signature is removed together with the text it described.
+Set either character limit to `0` to disable that check. The plugin never changes
+the selected model or reasoning effort.
 
-Set either character limit to `0` to disable that check. Set `historyReplay: off`
-to leave provider history untouched and emit only the advisory. The plugin never
-changes the selected model or reasoning effort.
+The plugin does not rewrite historical reasoning. DSH's persistence read path only
+accepts event types in its static catalog; an out-of-repo event without
+`ignorable: true` makes the Session unloadable after restart. Earlier releases
+could write `dsh-efm-integration/reasoning-replay` events. Current releases no
+longer write them and reject the removed `historyReplay` / `historyKeepRecent`
+options at load time.
 
-`historyReplay: omit` writes a durable `dsh-efm-integration/reasoning-replay`
-event. A Session containing that event needs this plugin's projection to derive
-history; removing the plugin prevents further derivation until the projection is
-restored. `historyReplay: off` does not undo events that were already recorded.
+### Repairing a Session from an earlier release
+
+If DSH reports that a Session contains
+`dsh-efm-integration/reasoning-replay` and the event is "not marked ignorable",
+the Session was written by an earlier release. Stop DSH, then run the repair
+utility against the affected Session file or the whole sessions directory:
+
+```powershell
+node scripts/repair-reasoning-replay.mjs "$env:USERPROFILE\.dsh\sessions" --dry-run
+node scripts/repair-reasoning-replay.mjs "$env:USERPROFILE\.dsh\sessions"
+```
+
+The utility adds `ignorable: true` to legacy reasoning-replay events, creates a
+timestamped `.bak-*` backup, and does not renumber events. Use the `DSH_HOME`
+sessions path instead when `DSH_HOME` is customized.
 
 ## Command guard
 
@@ -195,34 +204,6 @@ Calls marked `run_in_background: true` are allowed by default.
 
 The denial names a supported alternative: a background job with `job_output`, an
 explicit `timeoutMs`, or a narrower path.
-
-## LSP language servers
-
-The bundle mounts the `dsh-lsp` capability, the `dsh-lsp-stdio` provider, the
-model-facing `dsh-tool-lsp` tool, and a sidebar page named **LSP 语言服务器**.
-
-Saved servers are stored at:
-
-```text
-$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json
-```
-
-Each entry becomes an independent `dsh-lsp-stdio` provider. Removing an entry
-disposes only that provider. Two entries cannot claim the same file extension.
-
-A server entry has:
-
-- **name** — stable slug matching `^[a-z0-9][a-z0-9-]{0,63}$`;
-- **command** — executable name or absolute path, launched without a shell;
-- **args** — space-separated arguments;
-- **extensions** — one `.ext=languageId` mapping per line.
-
-The page reports whether each provider mounted. Language-server executables run
-with the DSH process's filesystem and process authority, so only add trusted
-programs. The route requires owner access, a same-origin request, and the
-`x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE` header; the browser asks for
-confirmation before every add or remove. The page does not accept environment
-variables or secrets, and the bundle does not install language servers.
 
 ## Clear archived Sessions
 
@@ -288,7 +269,7 @@ tar -tzf .pack/dsh-efm-integration-<version>.tgz
 ```
 
 The package should contain `lib/`, `client.js`, `cordis.patch.yml`, `skills/`,
-`README.md`, and `package.json`.
+`scripts/`, `README.md`, and `package.json`.
 
 ## License
 

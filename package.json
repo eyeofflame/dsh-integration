@@ -1,7 +1,7 @@
 {
   "name": "dsh-efm-integration",
-  "version": "0.1.3",
-  "description": "A DSH plugin bundle with coding discipline, skill routing, execution budgets, LSP server management, and archived Session cleanup.",
+  "version": "0.2.0",
+  "description": "A DSH plugin bundle with coding discipline, skill routing, execution budgets, and archived Session cleanup.",
   "type": "module",
   "license": "MIT",
   "files": [
@@ -9,6 +9,7 @@
     "cordis.patch.yml",
     "README.md",
     "skills",
+    "scripts",
     "client.js"
   ],
   "exports": {
@@ -52,10 +53,6 @@
     "./command-guard": {
       "types": "./lib/command-guard/index.d.ts",
       "default": "./lib/command-guard/index.js"
-    },
-    "./lsp-servers": {
-      "types": "./lib/lsp-servers/index.d.ts",
-      "default": "./lib/lsp-servers/index.js"
     }
   },
   "scripts": {
@@ -78,66 +75,64 @@
     }
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.2 <0.3.0",
-    "node": ">=22.13"
+    "dsh": ">=0.2.2-rc.5 <0.3.0",
+    "node": ">=24.9.0"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-home-paths": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-lsp": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-lsp-stdio": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-tool-lsp": "0.2.3-alpha.2",
     "yaml": "2.9.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.1",
-    "@deepseek-ai/dsh-api-session-controller": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-agent": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-host-webserver": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-session": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-session-persistence": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-skill": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-working-directory": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-workspace": "0.2.3-alpha.2"
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-working-directory": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-workspace": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.1",
-    "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.1",
-    "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.1",
-    "@deepseek-ai/cosmokit": "1.10.0-alpha.1",
-    "@deepseek-ai/dsh": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-agent": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-api-session-controller": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-agent-loop": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-agent-loop-testkit": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-brand": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-error": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-fs": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-fs-local": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-host-webserver": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-scope": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-session": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-session-persistence": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-session-projection": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-skill": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-system-prompt": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-timeout": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-tool-testkit": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-user-approval": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-util-crypto": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-util-values": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-working-directory": "0.2.3-alpha.2",
-    "@deepseek-ai/dsh-workspace": "0.2.3-alpha.2",
-    "@deepseek-ai/schemastery": "3.20.0-alpha.1",
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis-plugin-include": "1.1.0",
+    "@deepseek-ai/cordis-plugin-loader": "1.1.0",
+    "@deepseek-ai/cosmokit": "1.9.0",
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop-testkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-error": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs-local": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-projection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-timeout": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-testkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-user-approval": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-crypto": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-values": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-working-directory": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-workspace": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5"
   },
   "packageManager": "pnpm@10.18.3"
 }
