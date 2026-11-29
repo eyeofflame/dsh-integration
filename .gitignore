@@ -1,14 +1,24 @@
+# Build output
 lib/
-node_modules/
 coverage/
+*.tsbuildinfo
+
+# Dependencies and package-manager state
+node_modules/
+.pnpm-home/
 .pnpm-store/
 .pnpm-cache/
 .npm-cache/
-.test-tmp/
-.dsh_src/
-.pack/
-.dsh-test-home/
 .corepack/
-.pnpm-home/
+
+# Local test and packaging artifacts
+.test-tmp/
+.pack/
+
+# Editor and IDE state
+.vscode/
+.idea/
+
+# Logs and OS metadata
 *.log
 .DS_Store

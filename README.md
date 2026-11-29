@@ -1,25 +1,34 @@
 # dsh-efm-integration
 
-`dsh-efm-integration` is a DeepSeek Harness plugin bundle that strengthens coding-agent behavior for the same underlying model.
+`dsh-efm-integration` is a DeepSeek Harness (DSH) plugin bundle that adds coding
+discipline, skill routing, execution limits, LSP management, and archived-session
+maintenance to the same underlying model. It does not replace the model, fork DSH,
+or modify the upstream DeepSeek Harness checkout.
 
-It adds nine focused layers:
+## What it adds
 
-- a compact, action-first coding-agent execution contract;
-- enhanced Skill routing with `whenToUse` and always-load Skill bodies;
-- a bundled PowerShell syntax Skill with a hard pre-tool guard;
-- a verification gate that asks for tests, typechecking, linting, or a build before an edited turn ends without evidence;
-- an execution budget that bounds one turn's step count and wall-clock time;
-- a reasoning budget that cancels one runaway reasoning stream and omits older replayed reasoning;
-- a command guard that refuses blocking sleeps and filesystem-root scans;
-- a sidebar page that manages local LSP language servers;
-- a sidebar maintenance page that permanently deletes archived Sessions.
+| Module | Behavior |
+| --- | --- |
+| `prompt` | Adds an action-first coding contract to the system prompt. |
+| `skill-router` | Publishes `whenToUse` routing hints and injects `always-load` or resident skill bodies, deduplicating unchanged content. |
+| `skill-guard` | Denies configured tools until their required skills have been loaded. |
+| `verification` | Emits one corrective steer when a turn edits files without running a recognized verification command. |
+| `execution-budget` | Applies soft and hard step/time limits to one agent turn. |
+| `reasoning-budget` | Cancels a runaway reasoning stream and can omit older replayed reasoning. |
+| `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
+| `lsp-servers` | Adds a sidebar page that manages local stdio LSP servers and their providers. |
+| `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
+| `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
 
-It does not replace the model, fork DSH, or modify the upstream DeepSeek Harness checkout.
+All host plugins are mounted by `cordis.patch.yml`. `client.js` provides the web
+sidebar pages. The bundle's `dsh.bundle.patch` and `dsh.client` fields tell DSH how
+to load both halves.
 
 ## Requirements
 
 - DSH `>=0.2.3-alpha.2 <0.3.0`
 - Node.js `>=22.13`
+- pnpm `10.18.3` when building from source
 
 ## Install
 
@@ -29,32 +38,39 @@ From a local checkout:
 dsh plugin --profile web add /absolute/path/to/dsh-efm-integration
 ```
 
-Or from GitHub after the repository is published:
+From a Git repository:
 
 ```sh
 dsh plugin --profile web add github:<owner>/dsh-efm-integration
 ```
 
-The bundle runs `prepare` to build `lib/` when installed from a source checkout. Review the source before allowing pnpm to execute package build scripts.
+Installing from a source checkout can run the package's `prepare` script, which
+builds `lib/` with TypeScript. Review the source before allowing package build
+scripts to execute.
 
-Restart DSH after installation. Inspect the composed configuration with:
+Restart DSH, then inspect the composed profile:
 
 ```sh
 dsh --profile web --dump-config
 ```
 
+The profile should contain the `dsh-efm-integration-client-anchor` row and the
+other `dsh-efm-integration-*` plugin rows from `cordis.patch.yml`.
+
 ## Skill routing
 
-The stock DSH catalog exposes a Skill's `name` and `description`. This bundle adds a routing supplement that exposes `whenToUse`, allowing the model to select Skills whose trigger is more specific than their short description.
+The stock DSH catalog exposes a skill's `name` and `description`. This bundle adds
+a routing supplement containing `whenToUse`, which is often more specific than the
+short description.
 
-To keep a Skill active for the whole session, add this metadata to its `SKILL.md`:
+Keep a skill active for the whole session with frontmatter:
 
 ```yaml
 metadata:
   always-load: true
 ```
 
-Alternatively, configure the module directly:
+Or configure resident skills explicitly:
 
 ```yaml
 - id: dsh-efm-integration-skill-router
@@ -65,17 +81,20 @@ Alternatively, configure the module directly:
     maxTriggerChars: 500
 ```
 
-The body is injected once and refreshed only when the visible resident Skill content changes.
+Resident content and the routing supplement are deduplicated by digest against
+visible session history, so unchanged instructions are not injected again on the
+next step.
 
-## Bundled PowerShell Skill
+## Bundled PowerShell skill
 
-The bundle includes `powershell-usage` under `skills/powershell-usage/`, together with its syntax and edition-comparison references. This makes the Skill available even when the user directory does not contain a copy.
+`powershell-usage` is packaged under `skills/powershell-usage/`, including its
+syntax and version-difference references. It is marked `always-load`, so its
+instructions are available before the first tool decision.
 
-The bundled Skill is marked `always-load`, so its instructions enter the session before the first tool decision.
+## Skill guard
 
-## Skill Guard
-
-`skill-guard` enforces a hard precondition at `tools/pre-execute`. The default rule is:
+`skill-guard` enforces prerequisites at `tools/pre-execute`. The default bundle
+rule requires `powershell-usage` before the `pwsh` tool:
 
 ```yaml
 requiredSkillsByTool:
@@ -83,27 +102,20 @@ requiredSkillsByTool:
     - powershell-usage
 ```
 
-If a tool requires a Skill that is not loaded, the call is denied before execution. The model receives the exact Skill name and is expected to call `skill`, follow the instructions, and retry. Successful `skill` calls, explicit user Skill invocations, bundled resident Skills, and resumed-session history all satisfy the guard.
-
-Additional rules can be configured:
-
-```yaml
-- id: dsh-efm-integration-skill-guard
-  config:
-    requiredSkillsByTool:
-      pwsh:
-        - powershell-usage
-      some_other_tool:
-        - required-skill-name
-```
+A denied call receives the exact skill name and must retry after loading it. A
+successful `skill` call, an explicit user skill invocation, a resident skill
+injection, or a matching event in resumed session history satisfies the guard.
+Additional tool/skill pairs can be added under the same configuration key.
 
 ## Verification gate
 
-The gate recognizes successful `write`, `edit`, `apply_patch`, and `str_replace_editor` calls. If the turn stops after a mutation without a recognized successful verification command, it emits one corrective steer.
+The gate recognises successful `write`, `edit`, `apply_patch`, and
+`str_replace_editor` calls. If a turn stops after a mutation without a recognised
+successful verification command, it emits one corrective steer.
 
-Default recognized commands include npm/pnpm/yarn/bun test, typecheck, lint, or build; pytest, vitest, jest, Cargo test, Go test, .NET test, Maven test, and Gradle test.
-
-Customize them when your project uses different commands:
+The default command pattern covers npm/pnpm/yarn/bun `test`, `typecheck`, `lint`,
+and `build`, plus pytest, vitest, jest, Cargo test, Go test, .NET test, Maven test,
+and Gradle test. Override it for project-specific commands:
 
 ```yaml
 - id: dsh-efm-integration-verification
@@ -112,7 +124,7 @@ Customize them when your project uses different commands:
       - write
       - edit
       - apply_patch
-    verificationCommandPattern: '(?:^|\\s)(?:just\\s+test|make\\s+check)\\b'
+    verificationCommandPattern: '(?:^|\s)(?:just\s+test|make\s+check)\b'
     maxRemindersPerTurn: 1
 ```
 
@@ -120,10 +132,9 @@ The reminder is advisory and limited to one continuation per turn by default.
 
 ## Execution budget
 
-`execution-budget` bounds one turn so a self-verifying model cannot keep
-exploring indefinitely. At the soft limit it adds one model-visible
-convergence message; at the hard limit it refuses the next step. The budget is
-checked at step boundaries, so it never interrupts a running tool.
+`execution-budget` bounds one turn at step boundaries, so it never interrupts a
+running tool. The soft limit adds one convergence message; the hard limit refuses
+the next step.
 
 ```yaml
 - id: dsh-efm-integration-execution-budget
@@ -134,23 +145,15 @@ checked at step boundaries, so it never interrupts a running tool.
     hardTurnMinutes: 25
 ```
 
-Raise the limits for long, genuinely multi-phase work. `hardStepLimit` must be
-greater than `softStepLimit`, and `hardTurnMinutes` greater than
-`softTurnMinutes`.
+`hardStepLimit` must be greater than `softStepLimit`, and `hardTurnMinutes` must be
+greater than `softTurnMinutes`. Invalid values fail at plugin load time.
 
 ## Reasoning budget
 
-`reasoning-budget` watches the public assistant stream. If one model attempt
-emits more than `maxStepReasoningChars` of reasoning, the turn is cancelled with
-a hook reason; the next user turn starts normally.
-
-When the accumulated reasoning history exceeds `maxSessionReasoningChars`, the
-plugin records a durable message projection. With `historyReplay: omit`,
-reasoning in assistant messages older than the latest `historyKeepRecent`
-messages is replaced by a fixed placeholder in later model requests. The
-assistant message, its block order, its tool calls, and every tool result stay
-unchanged; the stale provider replay signature is removed so it cannot be sent
-with text it no longer describes.
+`reasoning-budget` watches the assistant stream. If one model attempt emits more
+than `maxStepReasoningChars` of reasoning, that attempt is cancelled with a hook
+reason. If accumulated reasoning history exceeds `maxSessionReasoningChars`, the
+plugin either adds one advisory per turn or records a durable history projection.
 
 ```yaml
 - id: dsh-efm-integration-reasoning-budget
@@ -161,27 +164,25 @@ with text it no longer describes.
     historyKeepRecent: 2
 ```
 
-Set `maxStepReasoningChars` or `maxSessionReasoningChars` to `0` to disable that
-check. Set `historyReplay: off` to keep the provider history untouched; the
-plugin then adds one advisory per turn instead. The plugin never changes the
-selected model or reasoning effort.
+With `historyReplay: omit`, reasoning in assistant messages older than the latest
+`historyKeepRecent` messages is replaced by a fixed placeholder in later requests.
+The assistant message, block order, tool calls, and tool results stay unchanged;
+the stale provider replay signature is removed together with the text it described.
 
-`historyReplay: omit` keeps every reasoning block structurally present, but a
-provider that validates the original reasoning text or signature could reject
-the request. If that happens, start a new Session with `historyReplay: off`;
-messages in a Session that already recorded a projection keep that durable
-decision.
+Set either character limit to `0` to disable that check. Set `historyReplay: off`
+to leave provider history untouched and emit only the advisory. The plugin never
+changes the selected model or reasoning effort.
 
-The omission is a durable Session event. A Session that contains one needs this
-plugin's projection to derive history; removing the plugin makes that Session
-refuse further derivation until the projection is restored. `historyReplay:
-off` does not undo events already recorded.
+`historyReplay: omit` writes a durable `dsh-efm-integration/reasoning-replay`
+event. A Session containing that event needs this plugin's projection to derive
+history; removing the plugin prevents further derivation until the projection is
+restored. `historyReplay: off` does not undo events that were already recorded.
 
 ## Command guard
 
-`command-guard` refuses a foreground shell call before execution when it waits
-with `sleep`/`Start-Sleep` for at least `maxSleepSeconds`, or scans a filesystem
-root. A call that sets `run_in_background: true` is allowed by default.
+`command-guard` refuses a foreground shell call before execution when it waits with
+`sleep`/`Start-Sleep` for at least `maxSleepSeconds`, or scans a filesystem root.
+Calls marked `run_in_background: true` are allowed by default.
 
 ```yaml
 - id: dsh-efm-integration-command-guard
@@ -192,84 +193,102 @@ root. A call that sets `run_in_background: true` is allowed by default.
     extraDenyPatterns: []
 ```
 
-The denial names the supported alternative: a background job with
-`job_output`, an explicit `timeoutMs`, or a narrower path.
+The denial names a supported alternative: a background job with `job_output`, an
+explicit `timeoutMs`, or a narrower path.
 
 ## LSP language servers
 
-DSH ships the `dsh-lsp` capability seam, the `dsh-lsp-stdio` provider, and the
-model-facing `dsh-tool-lsp` tool, but the default web bundle does not mount them.
-This bundle mounts all three and adds **LSP 语言服务器** to the sidebar.
+The bundle mounts the `dsh-lsp` capability, the `dsh-lsp-stdio` provider, the
+model-facing `dsh-tool-lsp` tool, and a sidebar page named **LSP 语言服务器**.
 
-The page manages a JSON list at
-`$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json`. Each entry is mounted
-as one independent `dsh-lsp-stdio` child, so removing it disposes only that
-provider. Entries cannot claim the same file extension.
+Saved servers are stored at:
 
-Add a server with:
+```text
+$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json
+```
 
-- **name** — stable slug (`^[a-z0-9][a-z0-9-]{0,63}$`);
+Each entry becomes an independent `dsh-lsp-stdio` provider. Removing an entry
+disposes only that provider. Two entries cannot claim the same file extension.
+
+A server entry has:
+
+- **name** — stable slug matching `^[a-z0-9][a-z0-9-]{0,63}$`;
 - **command** — executable name or absolute path, launched without a shell;
 - **args** — space-separated arguments;
 - **extensions** — one `.ext=languageId` mapping per line.
 
-The page shows whether each provider mounted. Language-server processes start
-lazily on the first matching `lsp` query in a workspace; adding a server does
-not start it.
-
-This is code execution: the command runs with the DSH process's filesystem and
-process authority. Only add trusted executables. The route requires owner
-access, a same-origin request, and the explicit
+The page reports whether each provider mounted. Language-server executables run
+with the DSH process's filesystem and process authority, so only add trusted
+programs. The route requires owner access, a same-origin request, and the
 `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE` header; the browser asks for
 confirmation before every add or remove. The page does not accept environment
-variables or secrets.
-
-The bundle does not install language servers. When no provider claims a file
-extension, the `lsp` tool reports `LSP_UNAVAILABLE`; ordinary `search` and
-`read` remain available.
+variables or secrets, and the bundle does not install language servers.
 
 ## Clear archived Sessions
 
-The Web sidebar includes **清空全部存档会话**. Opening it shows the number of archived root Sessions plus all of their subagent Sessions. The destructive action requires browser confirmation and an explicit server-side confirmation header.
+The web sidebar includes **清空全部存档会话**. It counts the archived root
+Sessions and all of their descendant Sessions. Deleting them requires browser
+confirmation and the server-side header
+`x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`.
 
 Deletion removes:
 
-- JSONL Session log directories for archived roots and descendant subagent Sessions;
+- JSONL Session log directories for archived roots and their descendants;
 - the Sessions' Workspace accounting;
 - their entries in the global archive set.
 
-The operation refuses the whole batch if any target is running or has a live Agent, or if the active persistence backend does not resolve to JSONL storage.
+The operation refuses the whole batch if any target is running or has a live
+Agent, if persistence is not JSONL, or if a stored path does not follow the
+per-Session `session-*` directory convention. Workspace source files and shared
+attachments are preserved. After success the page reloads so the sidebar reflects
+the new Session catalog.
 
-Deletion preserves:
+## MCP tool loading
 
-- workspace source files;
-- content-addressed image and file attachments, which may be shared by unarchived Sessions.
+DSH's MCP client supports deferred tool loading, but this bundle does not rewrite
+MCP server rows it does not own. To reduce MCP context, set `toolLoading:
+on-demand` on each large or infrequently used server:
 
-After success the page reloads so the sidebar reflects the new Session catalog.
+```yaml
+- id: mcp
+  config:
+    servers:
+      github:
+        transport: stdio
+        command: npx
+        args: ['-y', '@modelcontextprotocol/server-github']
+        toolLoading: on-demand
+```
 
-## MCP behavior
-
-DSH supports deferred MCP tool loading through `toolLoading: on-demand`, but a generic bundle cannot safely rewrite server rows whose names, transports, and credentials it does not own.
-
-For deferred MCP tool context behavior, enable on-demand loading on each MCP server. See [docs/mcp-on-demand.md](docs/mcp-on-demand.md).
+Existing server entries keep DSH's default unless explicitly overridden. Keep
+credentials in DSH's credential provider rather than in this bundle or its files.
 
 ## Development
 
-Keep package-manager caches and test temporary files inside the repository:
+```powershell
+pnpm install            # runs `prepare` and builds lib/
+pnpm test               # all tests
+pnpm run typecheck      # src/ and tests/
+pnpm run build          # src/ -> lib/
+```
+
+Run one test file:
 
 ```powershell
-$env:PNPM_HOME = Join-Path (Get-Location) '.pnpm-home'
-$env:PNPM_STORE_DIR = Join-Path (Get-Location) '.pnpm-store'
-$env:PNPM_CACHE_DIR = Join-Path (Get-Location) '.pnpm-cache'
-$env:npm_config_cache = Join-Path (Get-Location) '.npm-cache'
-$env:TEMP = Join-Path (Get-Location) '.test-tmp'
-$env:TMP = $env:TEMP
-
-pnpm install --ignore-scripts
-pnpm test
-pnpm run typecheck
-pnpm run build
+pnpm exec vitest run tests/skill-guard.test.ts
 ```
+
+`lib/` is generated and not committed. `client.js` is maintained by hand; the
+client tests execute it directly in a VM. Before packaging, build first and then
+inspect the tarball:
+
+```powershell
+pnpm pack --pack-destination .pack
+tar -tzf .pack/dsh-efm-integration-<version>.tgz
+```
+
+The package should contain `lib/`, `client.js`, `cordis.patch.yml`, `skills/`,
+`README.md`, and `package.json`.
 
 ## License
 

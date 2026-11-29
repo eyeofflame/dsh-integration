@@ -1,14 +1,13 @@
 {
   "name": "dsh-efm-integration",
   "version": "0.1.3",
-  "description": "A DSH plugin bundle with coding-agent discipline, bundled skills, verification gates, and archived Session cleanup.",
+  "description": "A DSH plugin bundle with coding discipline, skill routing, execution budgets, LSP server management, and archived Session cleanup.",
   "type": "module",
   "license": "MIT",
   "files": [
     "lib",
     "cordis.patch.yml",
     "README.md",
-    "docs/mcp-on-demand.md",
     "skills",
     "client.js"
   ],
