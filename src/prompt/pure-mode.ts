@@ -100,6 +100,8 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
 
   /** The working-directory context this plugin blanks for pure-mode agents. */
   const WORKING_DIRECTORY_CONTEXT = 'working-directory:current'
+  /** Deployment persona prefix section (DSH exports it as `PERSONA_PREFIX_SECTION`). */
+  const PERSONA_PREFIX_SECTION = 'deployment:persona-prefix'
 
   const restrict = (agent: Agent): void => {
     if (restrictions.has(agent)) return
@@ -133,21 +135,54 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
    * working-directory listener re-added. Empty sections are dropped when the
    * snapshot renders, so no runtime-context message reaches the model.
    */
-  const installContextShadow = (agent: Agent): void => {
-    if (contextShadows.has(agent)) return
+  const installWorkingDirectoryShadow = (agent: Agent): (() => void) | undefined => {
     try {
       const prompt = agent.ctx.systemPrompt
-      contextShadows.set(agent, prompt.context({
+      return prompt.context({
         name: WORKING_DIRECTORY_CONTEXT,
         order: prompt.getContextOrder('WORKING_DIRECTORY'),
         required: true,
         interpolate: false,
         text: () => '',
-      }))
+      })
     } catch (error: unknown) {
-      contextShadows.delete(agent)
       ctx.logger.warn(`system-prompt: could not blank the working-directory context: ${messageOf(error)}`)
+      return undefined
     }
+  }
+
+  /**
+   * Shadow the deployment persona prefix without `complete`. A preset persona
+   * registered with `complete: true` (the bundled `minimal` preset) is
+   * restored after the assembly waterfall and would discard the saved prompt.
+   * A same-name scoped shadow wins the merge over the preset scope, so no
+   * effective complete section remains and the waterfall substitution stands.
+   * The text mirrors the saved prompt, though the waterfall overwrites it.
+   */
+  const installPersonaShadow = (agent: Agent): (() => void) | undefined => {
+    try {
+      const prompt = agent.ctx.systemPrompt
+      return prompt.section({
+        name: PERSONA_PREFIX_SECTION,
+        order: prompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'),
+        text: () => state.text,
+      })
+    } catch (error: unknown) {
+      ctx.logger.warn(`system-prompt: could not shadow the persona prefix: ${messageOf(error)}`)
+      return undefined
+    }
+  }
+
+  const installContextShadow = (agent: Agent): void => {
+    if (contextShadows.has(agent)) return
+    const disposers = [
+      installWorkingDirectoryShadow(agent),
+      installPersonaShadow(agent),
+    ].filter(disposer => disposer !== undefined)
+    if (disposers.length === 0) return
+    contextShadows.set(agent, () => {
+      for (const dispose of disposers) dispose()
+    })
   }
 
   const releaseContextShadow = (agent: Agent): void => {
@@ -183,6 +218,8 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
       text = replacement
       targetPreset = nextTargetPreset
       syncGlobalSuppressor()
+      // Personas mirror the saved text, so reinstall the shadows on any change.
+      for (const agent of [...contextShadows.keys()]) releaseContextShadow(agent)
       for (const agent of agents) sync(agent)
       for (const listener of listeners) listener(state)
     },

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -167,5 +167,55 @@ describe('pure system prompt mode', () => {
     // snapshot. That earlier committed snapshot stays in history by design —
     // pure mode never rewrites already-committed events.
     expect(requestText(adapter, 3)).toContain('Current runtime context: none')
+  })
+
+  it('overrides a complete-prompt persona like the bundled minimal preset', async () => {
+    await writeStored('Saved replacement for minimal.', 'minimal')
+    const adapter = new MockAdapter([textResponse('done')])
+    const registry = {
+      defaultId: 'standard',
+      list: async () => [{ id: 'standard' }, { id: 'minimal' }],
+      composedPreset: () => 'minimal',
+    }
+    const harness = await mount(adapter, registry)
+
+    // Mint scopes through a fixture plugin so they can address systemPrompt,
+    // the way DSH's preset rows and agent scopes do.
+    let fixture: Context | undefined
+    const fixturePlugin = {
+      name: 'pure-mode-fixture',
+      inject: ['systemPrompt'],
+      apply: (ctx: Context) => { fixture = ctx },
+    }
+    await (harness.ctx.plugin as unknown as (plugin: unknown) => Promise<unknown>)(fixturePlugin)
+    if (fixture === undefined) throw new Error('fixture plugin did not run')
+
+    // Simulate the bundled minimal preset: its persona row registers
+    // `deployment:persona-prefix` with `complete: true` in the preset scope,
+    // and DSH restores an effective complete section after the waterfall.
+    const presetKey = {}
+    const presetScope = createScope(fixture, presetKey)
+    presetScope.ctx.systemPrompt.section({
+      name: 'deployment:persona-prefix',
+      order: 0,
+      text: 'You are a helpful software engineer assistant.',
+      complete: true,
+    })
+
+    // An agent scoped under that preset, announced the way DSH announces one.
+    const agent = { id: 'minimal-agent', ctx: undefined as unknown as Context }
+    const agentScope = createScope(fixture, agent, { parent: presetKey })
+    agent.ctx = agentScope.ctx
+    ;(harness.ctx.emit as (name: string, payload: unknown) => void)(
+      'agent/created', { agent, source: 'startup' },
+    )
+
+    const assembly = await harness.ctx.systemPrompt.assemble({ scope: agent })
+
+    expect(assembly.sections).toHaveLength(1)
+    expect(assembly.sections[0]?.name).toBe('dsh-efm-integration:system-prompt')
+    expect(assembly.sections[0]?.text).toContain('Saved replacement for minimal.')
+    expect(assembly.sections[0]?.text).not.toContain('helpful software engineer assistant.')
+    expect(assembly.contexts).toHaveLength(0)
   })
 })

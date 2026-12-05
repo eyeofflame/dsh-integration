@@ -124,6 +124,9 @@ A saved prompt activates **pure mode** for its target:
   already retained a snapshot records one "runtime context: none" reminder when
   pure mode starts applying; snapshots already committed to history are never
   rewritten.
+- Presets whose persona is a complete prompt (for example the bundled
+  `minimal` preset) are overridden as well: the persona section is shadowed in
+  the session's scope, so the saved prompt stays the only system prompt.
 - Tools are denied for agents using the target preset (or for every agent with
   the all-presets target), so the model receives no tool schemas and cannot
   execute tools.

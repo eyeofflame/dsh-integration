@@ -129,7 +129,11 @@ config and the corresponding tests.
   `working-directory:current` on each matching agent and returns `contexts: []`
   from the waterfall. Empty sections render to nothing; a session that already
   retained a snapshot records one cleared reminder, and committed history is
-  never rewritten. Scoped runtime-context suppression additionally uses
+  never rewritten. Complete-prompt personas (for example the bundled `minimal`
+  preset's persona) are defused by a same-name scoped shadow of
+  `deployment:persona-prefix` without `complete`, so the waterfall substitution
+  survives the post-waterfall complete-section restore; the shadow is released
+  and reinstalled whenever the saved prompt or target changes. Scoped runtime-context suppression additionally uses
   `agent.ctx.systemPrompt.suppressRuntimeContext()` for a specific preset, and
   the global suppressor only for the all-presets target.
   Tools stay provider-owned, so pure mode denies them with
