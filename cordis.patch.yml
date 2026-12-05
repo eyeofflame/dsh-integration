@@ -43,3 +43,14 @@
       config:
         maxSleepSeconds: 30
         denyRootScans: true
+
+    - id: dsh-efm-integration-lsp-servers
+      name: 'dsh-efm-integration/lsp-servers'
+      config:
+        # Custom command entries stay off unless you explicitly enable them.
+        allowCustomServers: false
+        # Presets start disabled; enable them from the sidebar page.
+        presets: []
+        # `lazy` keeps the lsp tool out of the model's tool list until a
+        # provider is live; use `always` to keep the tool mounted.
+        toolMount: lazy

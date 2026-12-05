@@ -5,8 +5,37 @@ window.__ModuleLoader__.load({
     const exports = module.exports
     const React = require('react')
     const { useEffect, useState } = React
-    const PANEL_ID = 'dsh-efm-integration-archive-cleaner'
-    const ENDPOINT = '/plugins/dsh-efm-integration/archived-sessions'
+    const ARCHIVE_PANEL_ID = 'dsh-efm-integration-archive-cleaner'
+    const ARCHIVE_ENDPOINT = '/plugins/dsh-efm-integration/archived-sessions'
+    const LSP_PANEL_ID = 'dsh-efm-integration-lsp-servers'
+    const LSP_ENDPOINT = '/plugins/dsh-efm-integration/lsp-servers'
+    const LSP_CONFIRM_VALUE = 'LSP_SERVER_CHANGE'
+
+    const cardStyle = {
+      maxWidth: '760px', width: '100%', border: '1px solid #5554', borderRadius: '16px', padding: '28px',
+    }
+    const pageStyle = {
+      alignItems: 'flex-start', background: 'var(--dsh-color-bg, #111)', color: 'var(--dsh-color-text, #eee)',
+      display: 'flex', flexDirection: 'column', minHeight: '100vh', padding: '48px 24px', boxSizing: 'border-box',
+    }
+    const noticeStyle = {
+      background: '#7a3d0033', border: '1px solid #e39b4c66', borderRadius: '10px', padding: '12px', marginBottom: '16px',
+    }
+
+    async function lspPost(body) {
+      const response = await fetch(LSP_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'x-dsh-efm-integration-confirm': LSP_CONFIRM_VALUE,
+        },
+        body: JSON.stringify(body),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.error || '语言服务器操作失败')
+      return payload
+    }
 
     function ArchiveCleanerPage() {
       const [state, setState] = useState({ loading: true, count: 0, archivedCount: 0, blocked: [], error: '' })
@@ -14,7 +43,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         const controller = new AbortController()
-        fetch(ENDPOINT, { signal: controller.signal, headers: { accept: 'application/json' } })
+        fetch(ARCHIVE_ENDPOINT, { signal: controller.signal, headers: { accept: 'application/json' } })
           .then(async response => {
             const body = await response.json()
             if (!response.ok) throw new Error(body.error || '无法读取存档会话')
@@ -36,7 +65,7 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setState(current => ({ ...current, error: '' }))
         try {
-          const response = await fetch(ENDPOINT, {
+          const response = await fetch(ARCHIVE_ENDPOINT, {
             method: 'POST',
             headers: {
               accept: 'application/json',
@@ -61,22 +90,16 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return React.createElement('main', {
-        style: {
-          alignItems: 'center', background: 'var(--dsh-color-bg, #111)', color: 'var(--dsh-color-text, #eee)',
-          display: 'flex', minHeight: '100vh', padding: '48px 24px', boxSizing: 'border-box',
-        },
-      }, React.createElement('section', {
-        style: { maxWidth: '640px', width: '100%', border: '1px solid #5554', borderRadius: '16px', padding: '28px' },
+      return React.createElement('main', { style: pageStyle }, React.createElement('section', {
+        style: { ...cardStyle, maxWidth: '640px' },
       },
       React.createElement('h1', { style: { margin: '0 0 12px', fontSize: '24px' } }, '清空全部存档会话'),
       React.createElement('p', { style: { color: '#aaa', lineHeight: 1.7 } },
         '永久删除所有归档会话及其子 Agent 日志。共享附件和工作区文件不会被删除，操作无法撤销。'),
       React.createElement('p', { style: { fontSize: '18px', fontWeight: 600 } },
         state.loading ? '正在统计…' : `当前共有 ${state.count} 个会话（${state.archivedCount} 个归档根会话）`),
-      state.blocked.length > 0 && React.createElement('div', {
-        style: { background: '#7a3d0033', border: '1px solid #e39b4c66', borderRadius: '10px', padding: '12px', marginBottom: '16px' },
-      }, '暂不能删除：', React.createElement('ul', null, state.blocked.map((item, index) => React.createElement('li', { key: index }, item)))),
+      state.blocked.length > 0 && React.createElement('div', { style: noticeStyle },
+        '暂不能删除：', React.createElement('ul', null, state.blocked.map((item, index) => React.createElement('li', { key: index }, item)))),
       state.error && React.createElement('pre', {
         style: { color: '#ff8989', whiteSpace: 'pre-wrap', background: '#f003', padding: '12px', borderRadius: '10px' },
       }, state.error),
@@ -93,6 +116,177 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    function LspServersPage() {
+      const empty = { loading: true, error: '', presets: [], servers: [], allowCustomServers: false, toolMount: 'lazy', toolMounted: false, restartHint: '' }
+      const [state, setState] = useState(empty)
+      const [draft, setDraft] = useState({ name: '', command: '', args: '', extensions: '' })
+      const [busy, setBusy] = useState(false)
+
+      const apply = (payload) => setState({
+        loading: false,
+        error: '',
+        presets: payload.presets || [],
+        servers: payload.servers || [],
+        allowCustomServers: payload.allowCustomServers === true,
+        toolMount: payload.toolMount || 'lazy',
+        toolMounted: payload.toolMounted === true,
+        restartHint: payload.restartHint || '',
+      })
+
+      useEffect(() => {
+        const controller = new AbortController()
+        fetch(LSP_ENDPOINT, { signal: controller.signal, headers: { accept: 'application/json' } })
+          .then(async response => {
+            const body = await response.json()
+            if (!response.ok) throw new Error(body.error || '无法读取语言服务器配置')
+            apply(body)
+          })
+          .catch(error => {
+            if (controller.signal.aborted) return
+            setState(current => ({ ...current, loading: false, error: String(error.message || error) }))
+          })
+        return () => controller.abort()
+      }, [])
+
+      const run = async (body, confirmText) => {
+        if (confirmText && !window.confirm(confirmText)) return
+        setBusy(true)
+        setState(current => ({ ...current, error: '' }))
+        try {
+          apply(await lspPost(body))
+        } catch (error) {
+          setState(current => ({ ...current, error: String(error.message || error) }))
+        }
+        setBusy(false)
+      }
+
+      const addCustom = async () => {
+        const extensions = {}
+        draft.extensions.split(',').map(item => item.trim()).filter(Boolean).forEach((pair) => {
+          const [ext, language] = pair.split('=').map(part => (part || '').trim())
+          if (ext && language) extensions[ext] = language
+        })
+        await run({
+          action: 'add',
+          server: {
+            name: draft.name.trim(),
+            command: draft.command.trim(),
+            args: draft.args.split(/\s+/).filter(Boolean),
+            extensions,
+          },
+        })
+      }
+
+      const statusLabel = (status) => status === 'active' ? '已启用' : status === 'disabled' ? '已停用' : '启动失败'
+
+      return React.createElement('main', { style: pageStyle }, React.createElement('section', { style: cardStyle },
+      React.createElement('h1', { style: { margin: '0 0 12px', fontSize: '24px' } }, '语言服务器'),
+      React.createElement('p', { style: { color: '#aaa', lineHeight: 1.7 } },
+        '为 DSH 的 lsp 工具注册语义导航（定义、引用、实现、悬停）。启用或停用立即生效，无需重启；',
+        '语言服务器进程要彻底回收，需要重启 DSH。'),
+      state.loading && React.createElement('p', null, '正在读取配置…'),
+      React.createElement('p', { style: { fontSize: '15px' } },
+        `lsp 工具：${state.toolMounted ? '已挂载' : '未挂载'}（模式：${state.toolMount === 'always' ? '常驻' : '按需'}）`),
+      state.restartHint && React.createElement('div', { style: noticeStyle }, state.restartHint),
+      state.error && React.createElement('pre', {
+        style: { color: '#ff8989', whiteSpace: 'pre-wrap', background: '#f003', padding: '12px', borderRadius: '10px' },
+      }, state.error),
+
+      React.createElement('h2', { style: { fontSize: '18px', margin: '20px 0 8px' } }, '内置语言服务器'),
+      React.createElement('ul', { style: { listStyle: 'none', padding: 0, margin: 0 } },
+        state.presets.map((preset) => React.createElement('li', {
+          key: preset.id,
+          style: { borderBottom: '1px solid #5553', padding: '12px 0', display: 'flex', gap: '12px', alignItems: 'center' },
+        },
+        React.createElement('div', { style: { flex: 1 } },
+          React.createElement('strong', null, preset.label),
+          React.createElement('div', { style: { color: '#999', fontSize: '13px' } },
+            Object.keys(preset.extensions || {}).join(' ')),
+          React.createElement('div', { style: { fontSize: '13px', color: preset.installed ? '#7fd08a' : '#e0a06b' } },
+            preset.installed ? `已找到：${preset.source || preset.command}` : `未安装 · ${preset.installHint}`)),
+        React.createElement('button', {
+          type: 'button',
+          disabled: busy,
+          onClick: () => run(preset.enabled
+            ? { action: 'disable', preset: preset.id, name: preset.name }
+            : { action: 'enable', preset: preset.id, name: preset.name }),
+          style: {
+            appearance: 'none', border: 0, borderRadius: '8px', padding: '8px 14px', cursor: 'pointer',
+            background: preset.enabled ? '#5a2626' : '#1f6f43', color: 'white',
+          },
+        }, preset.enabled ? '停用' : '启用'),
+        )),
+      ),
+
+      React.createElement('h2', { style: { fontSize: '18px', margin: '20px 0 8px' } }, '已配置条目'),
+      state.servers.length === 0
+        ? React.createElement('p', { style: { color: '#888' } }, '暂无条目。')
+        : React.createElement('ul', { style: { listStyle: 'none', padding: 0, margin: 0 } },
+          state.servers.map((server) => React.createElement('li', {
+            key: server.name,
+            style: { borderBottom: '1px solid #5553', padding: '10px 0', display: 'flex', gap: '12px', alignItems: 'center' },
+          },
+          React.createElement('div', { style: { flex: 1 } },
+            React.createElement('strong', null, server.name),
+            React.createElement('span', { style: { marginLeft: '8px', fontSize: '13px', color: '#999' } },
+              statusLabel(server.status)),
+            server.error && React.createElement('div', { style: { fontSize: '13px', color: '#e0a06b' } }, server.error)),
+          server.preset === undefined && React.createElement('button', {
+            type: 'button',
+            disabled: busy,
+            onClick: () => run({ action: 'remove', name: server.name }, `删除自定义语言服务器 ${server.name}？`),
+            style: {
+              appearance: 'none', border: 0, borderRadius: '8px', padding: '8px 14px', cursor: 'pointer',
+              background: '#5a2626', color: 'white',
+            },
+          }, '删除'),
+          )),
+        ),
+
+      state.allowCustomServers && React.createElement('div', { style: { marginTop: '20px' } },
+      React.createElement('h2', { style: { fontSize: '18px', margin: '0 0 8px' } }, '添加自定义语言服务器'),
+      React.createElement('p', { style: { color: '#aaa', fontSize: '13px' } },
+        '自定义命令会直接启动本机可执行文件，请只添加你信任的程序。'),
+      ['name', 'command', 'args', 'extensions'].map((field) => React.createElement('label', {
+        key: field, style: { display: 'block', marginBottom: '8px' },
+      },
+      React.createElement('span', { style: { fontSize: '13px', color: '#999' } }, {
+        name: '名称（小写字母、数字、连字符）',
+        command: '可执行文件（绝对路径或 PATH 名称）',
+        args: '参数（空格分隔）',
+        extensions: '扩展名映射（例：.ts=typescript,.tsx=typescriptreact）',
+      }[field]),
+      React.createElement('input', {
+        value: draft[field],
+        onChange: event => setDraft(current => ({ ...current, [field]: event.target.value })),
+        style: { width: '100%', boxSizing: 'border-box', padding: '8px', borderRadius: '8px', border: '1px solid #555' },
+      }),
+      )),
+      React.createElement('button', {
+        type: 'button',
+        disabled: busy || !draft.name.trim() || !draft.command.trim(),
+        onClick: addCustom,
+        style: {
+          appearance: 'none', border: 0, borderRadius: '8px', padding: '10px 16px', cursor: 'pointer',
+          background: '#1f6f43', color: 'white',
+        },
+      }, '添加并启用'))
+      , !state.allowCustomServers && React.createElement('p', {
+        style: { color: '#888', fontSize: '13px', marginTop: '16px' },
+      }, '自定义命令未启用：如需添加，请在 cordis.patch.yml 的 dsh-efm-integration-lsp-servers 行设置 allowCustomServers: true 并重启 DSH。'),
+
+      React.createElement('button', {
+        type: 'button',
+        disabled: busy,
+        onClick: () => run({ action: 'restart' }),
+        style: {
+          appearance: 'none', border: '1px solid #5557', borderRadius: '8px', padding: '10px 16px',
+          cursor: 'pointer', background: 'transparent', color: 'inherit', marginTop: '18px',
+        },
+      }, '查看重启提示'),
+      ))
+    }
+
     function TrashIcon({ size = 16 }) {
       return React.createElement('svg', {
         width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
@@ -102,17 +296,36 @@ window.__ModuleLoader__.load({
       React.createElement('path', { d: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5' }))
     }
 
+    function CodeIcon({ size = 16 }) {
+      return React.createElement('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+      React.createElement('path', { d: 'M9 7l-5 5 5 5M15 7l5 5-5 5' }))
+    }
+
     function apply(ctx) {
       ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
-        key: PANEL_ID,
+        key: ARCHIVE_PANEL_ID,
       }, ArchiveCleanerPage))
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',
-        id: PANEL_ID,
+        id: ARCHIVE_PANEL_ID,
         order: 20,
         label: '清空全部存档会话',
       }, TrashIcon))
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: LSP_PANEL_ID,
+      }, LspServersPage))
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: LSP_PANEL_ID,
+        order: 21,
+        label: '语言服务器',
+      }, CodeIcon))
     }
 
     module.exports = {
