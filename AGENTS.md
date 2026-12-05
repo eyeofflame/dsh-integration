@@ -59,7 +59,7 @@ git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
 
 | Subpath | Responsibility |
 | --- | --- |
-| `prompt` | Adds the coding-agent execution contract, replaces the whole prompt when `prompt`/`promptFile` is configured, and owns the sidebar's runtime replacement plus pure mode. |
+| `prompt` | Adds the coding-agent execution contract, replaces the whole prompt when `prompt`/`promptFile` is configured, and owns the sidebar's runtime replacement plus pure mode, optionally scoped to one agent preset. |
 | `skill-router` | Injects `whenToUse` routing hints and bodies of `always-load` or resident skills. |
 | `skill-guard` | Denies configured tools until their required skills are loaded. |
 | `verification` | Steers once per turn when files changed without a recognized verification command. |
@@ -118,16 +118,29 @@ config and the corresponding tests.
   not a second complete section: the pinned DSH rejects duplicate section names
   and multiple complete sections. Register the listener with `prepend: true`,
   call `next()` first, and replace `sections` afterwards so other listeners
-  cannot reintroduce guidance;
-  tools stay provider-owned, so pure mode denies them with
-  `agent.ctx.tools.restrict({ allow: [] })` on `agent/created` and lifts that
-  restriction on `agent/disposed` or when the mode is cleared.
+  cannot reintroduce guidance.
+  A saved prompt has one target agent preset, or `null` for every preset. Match
+  an assembly through `context.scope` (the Agent object) and
+  `agentPresets.composedPreset(agent.ctx)`; use the optional registry service so
+  harnesses without presets keep the global fallback. Scoped runtime-context
+  suppression uses `agent.ctx.systemPrompt.suppressRuntimeContext()` for a
+  specific preset, and the global suppressor only for the all-presets target.
+  Tools stay provider-owned, so pure mode denies them with
+  `agent.ctx.tools.restrict({ allow: [] })` on `agent/created` for matching
+  agents and lifts the restriction on `agent/disposed`, target changes, or when
+  the mode is cleared. `skill-router` and `verification` must use
+  `pureModeAppliesTo(ctx, agent)` so other presets keep their injections.
 - The system-prompt route requires an **owner** principal, a same-origin POST,
   and `x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE`. It stores at most
   128 KiB under `$DSH_HOME/plugins/dsh-efm-integration/system-prompt.json` with
-  an atomic rename, and deployment `prompt`/`promptFile` config wins and makes
-  the route read-only. Changing the route, header, panel id, storage format, or
-  response fields requires updating `client.js` and its tests together.
+  an atomic rename. Version 2 records carry `targetPreset` (`null` means all
+  presets); version 1 records are migrated on read. GET exposes the usable
+  preset roster, the target, and whether that target is still available; POST
+  `save` accepts `targetPreset` and rejects ids absent from the roster. A stale
+  target never becomes global implicitly. Deployment `prompt`/`promptFile`
+  config wins, stays global, and makes the route read-only. Changing the route,
+  header, panel id, storage format, or response fields requires updating
+  `client.js` and its tests together.
 - The LSP route requires an **owner** principal (not merely an authenticated
   peer), same-origin POSTs, and
   `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`. It never mutates files, and

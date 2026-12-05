@@ -4,17 +4,70 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 
-/** Shared switch describing whether the sidebar prompt replaces every model input. */
+import type { TargetPreset } from './store.js'
+
+/** One row of the DSH agent-preset roster, as read by the management route. */
+export interface PresetRow {
+  readonly id: string
+  readonly name?: string
+  readonly description?: string
+  readonly broken?: string
+}
+
+/** Minimal view of the optional DSH agent-preset registry service. */
+export interface PresetRegistryView {
+  readonly defaultId: string
+  list(): Promise<readonly PresetRow[]>
+  composedPreset(ctx: Context): string | undefined
+}
+
+/**
+ * Read the optional preset registry without declaring a hard injection. The
+ * service is absent from unit harnesses and from deployments without presets;
+ * those fall back to the original global pure-mode behavior.
+ * @param ctx - plugin context that may see the registry.
+ * @returns the registry view, or undefined when not mounted.
+ */
+export function presetRegistryOf(ctx: Context): PresetRegistryView | undefined {
+  return (ctx as unknown as { get(name: string, strict?: boolean): unknown })
+    .get('agentPresets', false) as PresetRegistryView | undefined
+}
+
+/**
+ * Read the preset an Agent actually uses. A preset switch takes effect on its
+ * next assembly without any state in this plugin.
+ * @param ctx - plugin context carrying the optional registry.
+ * @param agent - live Agent to inspect.
+ * @returns the preset id, or undefined when unknown.
+ */
+export function presetOfAgent(ctx: Context, agent: Agent): string | undefined {
+  try {
+    return presetRegistryOf(ctx)?.composedPreset(agent.ctx)
+  } catch {
+    return undefined
+  }
+}
+
+/** Shared switch describing which sessions the sidebar prompt replaces. */
 export interface PureMode {
   readonly enabled: boolean
   readonly text: string
+  /** Preset id, or null when the replacement applies to every preset. */
+  readonly targetPreset: TargetPreset
   /**
    * Enable or disable the replacement. Enabling suppresses optional runtime
-   * context and denies global tools for every live and future agent.
+   * context and denies global tools for the matching agents; agents of other
+   * presets keep their tools and injected guidance.
    * @param enabled - whether the replacement applies.
    * @param text - replacement text; required when enabling.
+   * @param targetPreset - preset id, `null`/`'all'` for every preset. Omission
+   * keeps the current target. Disabling resets the target to every preset.
    */
-  set(enabled: boolean, text?: string): void
+  set(enabled: boolean, text?: string, targetPreset?: TargetPreset): void
+  /** Whether an Agent belongs to the targeted preset while the mode is on. */
+  appliesTo(agent: Agent): boolean
+  /** Whether one prompt assembly belongs to the targeted preset. */
+  appliesToScope(scope: object | undefined): boolean
   /** Observe state changes so the management route can report the current mode. */
   subscribe(listener: (state: PureMode) => void): () => void
 }
@@ -22,12 +75,13 @@ export interface PureMode {
 interface InitialPureMode {
   readonly enabled: boolean
   readonly text: string
+  readonly targetPreset: TargetPreset
 }
 
 /**
- * Own the pure-mode switch, its runtime-context suppressor, and the per-agent
+ * Own the pure-mode switch, its runtime-context suppressors, and the per-agent
  * tool restrictions. The state is published as an optional Cordis service so
- * other plugins can skip their own model-facing injections.
+ * other plugins can skip their own model-facing injections for affected agents.
  * @param ctx - plugin context owning the prompt service and agent events.
  * @param initial - starting state, normally derived from the saved prompt.
  * @returns the live state object.
@@ -35,10 +89,13 @@ interface InitialPureMode {
 export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMode {
   let enabled = initial?.enabled === true
   let text = initial?.text ?? ''
+  let targetPreset: TargetPreset = initial?.targetPreset ?? null
   const listeners = new Set<(state: PureMode) => void>()
   const agents = new Set<Agent>()
+  const byScope = new Map<object, Agent>()
   const restrictions = new Map<Agent, () => void>()
-  let suppressRuntimeContext: (() => void) | undefined
+  const contextSuppressors = new Map<Agent, () => void>()
+  let globalSuppressor: (() => void) | undefined
 
   const restrict = (agent: Agent): void => {
     if (restrictions.has(agent)) return
@@ -56,33 +113,54 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
     dispose()
   }
 
-  if (enabled) {
-    suppressRuntimeContext = ctx.systemPrompt.suppressRuntimeContext()
+  const releaseContext = (agent: Agent): void => {
+    const dispose = contextSuppressors.get(agent)
+    if (dispose === undefined) return
+    contextSuppressors.delete(agent)
+    dispose()
+  }
+
+  const syncGlobalSuppressor = (): void => {
+    if (enabled && targetPreset === null) {
+      if (globalSuppressor === undefined) globalSuppressor = ctx.systemPrompt.suppressRuntimeContext()
+    } else {
+      globalSuppressor?.()
+      globalSuppressor = undefined
+    }
   }
 
   const state: PureMode = {
     get enabled(): boolean { return enabled },
     get text(): string { return text },
-    set(next: boolean, nextText?: string): void {
+    get targetPreset(): TargetPreset { return targetPreset },
+    set(next: boolean, nextText?: string, nextTarget?: TargetPreset): void {
       const shouldEnable = next === true
       const replacement = shouldEnable ? nextText ?? text : ''
       if (shouldEnable && replacement.trim().length === 0) {
         throw new Error('pure mode requires a non-empty prompt')
       }
-      if (shouldEnable && !enabled) {
-        suppressRuntimeContext = ctx.systemPrompt.suppressRuntimeContext()
-      } else if (!shouldEnable && enabled) {
-        suppressRuntimeContext?.()
-        suppressRuntimeContext = undefined
-      }
+      const nextTargetPreset = shouldEnable
+        ? nextTarget === undefined ? targetPreset : nextTarget
+        : null
       enabled = shouldEnable
       text = replacement
-      if (enabled) {
-        for (const agent of agents) restrict(agent)
-      } else {
-        for (const agent of [...restrictions.keys()]) release(agent)
-      }
+      targetPreset = nextTargetPreset
+      syncGlobalSuppressor()
+      for (const agent of agents) sync(agent)
       for (const listener of listeners) listener(state)
+    },
+    appliesTo(agent: Agent): boolean {
+      if (!enabled) return false
+      // No registry means no way to tell presets apart: keep the global behavior.
+      if (targetPreset === null || presetRegistryOf(ctx) === undefined) return true
+      return presetOfAgent(ctx, agent) === targetPreset
+    },
+    appliesToScope(scope: object | undefined): boolean {
+      if (!enabled) return false
+      if (targetPreset === null || presetRegistryOf(ctx) === undefined) return true
+      if (scope === undefined) return false
+      const agent = byScope.get(scope)
+      return agent !== undefined && state.appliesTo(agent)
     },
     subscribe(listener: (state: PureMode) => void): () => void {
       listeners.add(listener)
@@ -90,14 +168,36 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
     },
   }
 
+  function sync(agent: Agent): void {
+    if (state.appliesTo(agent)) {
+      restrict(agent)
+      if (targetPreset === null) releaseContext(agent)
+      else if (!contextSuppressors.has(agent)) {
+        try {
+          contextSuppressors.set(agent, agent.ctx.systemPrompt.suppressRuntimeContext())
+        } catch (error: unknown) {
+          ctx.logger.warn(`system-prompt: could not suppress runtime context: ${messageOf(error)}`)
+        }
+      }
+    } else {
+      release(agent)
+      releaseContext(agent)
+    }
+  }
+
+  syncGlobalSuppressor()
+
   ctx.on('agent/created', ({ agent }) => {
     agents.add(agent)
-    if (enabled) restrict(agent)
+    byScope.set(agent, agent)
+    sync(agent)
     return undefined
   })
   ctx.on('agent/disposed', ({ agent }) => {
     release(agent)
+    releaseContext(agent)
     agents.delete(agent)
+    byScope.delete(agent)
   })
 
   ctx.provide('dshEfmPureMode', state)
@@ -111,6 +211,21 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
  */
 export function pureModeOf(ctx: Context): PureMode | undefined {
   return ctx.get('dshEfmPureMode', false) as PureMode | undefined
+}
+
+/**
+ * Whether the sidebar replacement affects this Agent, for plugins that inject
+ * model-facing messages outside the prompt assembly.
+ * @param ctx - plugin context that may see the pure-mode service.
+ * @param agent - Agent about to receive an injection.
+ * @returns true only while pure mode applies to that Agent.
+ */
+export function pureModeAppliesTo(ctx: Context, agent: Agent): boolean {
+  const state = pureModeOf(ctx)
+  if (state === undefined) return false
+  // Some harnesses publish a minimal state without the scoped predicate.
+  if (typeof state.appliesTo === 'function') return state.appliesTo(agent)
+  return state.enabled === true
 }
 
 function messageOf(error: unknown): string {

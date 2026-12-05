@@ -3,7 +3,7 @@
 English | [简体中文](README.zh.md)
 
 `dsh-efm-integration` is a DeepSeek Harness (DSH) plugin bundle that adds coding
-discipline, skill routing, verification, and archived-session maintenance to the
+discipline, skill routing, and archived-session maintenance to the
 same underlying model. It does not replace the model, fork DSH, or modify the
 upstream DeepSeek Harness checkout.
 
@@ -14,7 +14,6 @@ upstream DeepSeek Harness checkout.
 | `prompt` | Adds an action-first coding contract to the system prompt. |
 | `skill-router` | Publishes `whenToUse` routing hints and injects `always-load` or resident skill bodies, deduplicating unchanged content. |
 | `skill-guard` | Denies configured tools until their required skills have been loaded. |
-| `verification` | Emits one corrective steer when a turn edits files without running a recognized verification command. |
 | `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
 | `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
 | `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
@@ -105,21 +104,31 @@ takes effect from the next model step without restarting DSH. **恢复默认**
 deletes the saved file and restores the bundled contract. Text is limited to
 128 KiB (UTF-8).
 
-A saved prompt activates **pure mode**:
+The page also has an **agent preset** selector. The saved text can target one
+DSH preset (`standard`, `minimal`, …) or **全部预设** (all presets, the original
+global behavior). Only sessions using the target preset receive the replacement
+and its pure-mode effects; other presets keep their own prompt, runtime context,
+tools, and plugin injections. The selector lists the presets DSH currently
+declares, hiding broken ones. A saved target that later disappears is reported
+as unavailable and does not silently become global. Older single-prompt files
+are migrated to the all-presets target.
+
+A saved prompt activates **pure mode** for its target:
 
 - The saved text becomes the only system prompt. Harness identity, skill
   routing, MCP instructions, tool guidance, and other plugins' sections are not
   sent.
-- `skill-router` and `verification` stop injecting user-role messages.
+- `skill-router` stops injecting user-role messages for those sessions.
 - Optional runtime-context snapshots (for example the current directory) are
-  suppressed.
-- Global tools are denied for every agent, so the model receives no tool
-  schemas and cannot execute tools.
+  suppressed for those sessions.
+- Tools are denied for agents using the target preset (or for every agent with
+  the all-presets target), so the model receives no tool schemas and cannot
+  execute tools.
 
 Deployment configuration wins: if `prompt`/`promptFile` is set on the plugin
 row, the page is read-only and the configured replacement keeps its original
-semantics (tools and runtime context remain). The management route requires an
-owner principal, a same-origin request, and the header
+global semantics (tools and runtime context remain). The management route
+requires an owner principal, a same-origin request, and the header
 `x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE`.
 
 Pure mode has three limits: DSH records prompt changes as `system/message`
@@ -177,29 +186,6 @@ A denied call receives the exact skill name and must retry after loading it. A
 successful `skill` call, an explicit user skill invocation, a resident skill
 injection, or a matching event in resumed session history satisfies the guard.
 Additional tool/skill pairs can be added under the same configuration key.
-
-## Verification gate
-
-The gate recognises successful `write`, `edit`, `apply_patch`, and
-`str_replace_editor` calls. If a turn stops after a mutation without a recognised
-successful verification command, it emits one corrective steer.
-
-The default command pattern covers npm/pnpm/yarn/bun `test`, `typecheck`, `lint`,
-and `build`, plus pytest, vitest, jest, Cargo test, Go test, .NET test, Maven test,
-and Gradle test. Override it for project-specific commands:
-
-```yaml
-- id: dsh-efm-integration-verification
-  config:
-    mutationTools:
-      - write
-      - edit
-      - apply_patch
-    verificationCommandPattern: '(?:^|\s)(?:just\s+test|make\s+check)\b'
-    maxRemindersPerTurn: 1
-```
-
-The reminder is advisory and limited to one continuation per turn by default.
 
 ## Legacy session repair
 
@@ -269,7 +255,7 @@ model-facing `lsp` tool.
 The seam offers exactly four read-only operations — `goToDefinition`,
 `findReferences`, `goToImplementation`, and `hover`. DSH deliberately excludes
 diagnostics, symbol lists, rename, and formatting, so this bundle does not add
-them either. Use `verification` (or a compiler) for correctness checks.
+them either. Use a compiler for correctness checks.
 
 ### Sidebar page
 
@@ -362,20 +348,11 @@ credentials in DSH's credential provider rather than in this bundle or its files
 
 ```powershell
 pnpm install            # runs `prepare` and builds lib/
-pnpm test               # all tests
-pnpm run typecheck      # src/ and tests/
 pnpm run build          # src/ -> lib/
 ```
 
-Run one test file:
-
-```powershell
-pnpm exec vitest run tests/skill-guard.test.ts
-```
-
-`lib/` is generated and not committed. `client.js` is maintained by hand; the
-client tests execute it directly in a VM. Before packaging, build first and then
-inspect the tarball:
+`lib/` is generated and not committed. `client.js` is maintained by hand. Before
+packaging, build first and then inspect the tarball:
 
 ```powershell
 pnpm pack --pack-destination .pack

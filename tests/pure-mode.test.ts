@@ -1,6 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -26,8 +29,12 @@ afterEach(async () => {
   home = undefined
 })
 
-async function mount(adapter: MockAdapter): Promise<AgentHarness> {
+async function mount(adapter: MockAdapter, registry?: unknown): Promise<AgentHarness> {
   const harness = await createAgentHarness(adapter)
+  if (registry !== undefined) {
+    (harness.ctx as unknown as { provide(name: string, value: unknown): void })
+      .provide('agentPresets', registry)
+  }
   harness.ctx.tools.register(defineContentToolFixture({
     name: 'echo',
     description: 'Return a short text.',
@@ -46,6 +53,20 @@ function stateOf(harness: AgentHarness): PureMode {
   const state = harness.ctx.get('dshEfmPureMode', false) as PureMode | undefined
   if (state === undefined) throw new Error('pure mode service is not mounted')
   return state
+}
+
+function presetRegistry(presetsByAgentId: Map<string, string>): unknown {
+  return {
+    defaultId: 'standard',
+    list: async () => [
+      { id: 'standard', name: 'Standard' },
+      { id: 'minimal', name: 'Minimal' },
+    ],
+    composedPreset: (candidate: Context) => {
+      const agent = scopeOf(candidate) as Agent | undefined
+      return agent === undefined ? undefined : presetsByAgentId.get(agent.id)
+    },
+  }
 }
 
 describe('pure system prompt mode', () => {
@@ -88,5 +109,53 @@ describe('pure system prompt mode', () => {
     await harness.runPrompt(agent, 'second')
     expect(adapter.requests[1]?.tools ?? []).toHaveLength(0)
     expect(requestText(adapter, 1)).toContain('Late replacement.')
+  })
+
+  it('replaces only the selected preset and leaves other presets untouched', async () => {
+    await writeStored('Minimal chat only.', 'minimal')
+    const ids = new Map([['minimal-agent', 'minimal'], ['standard-agent', 'standard']])
+    const adapter = new MockAdapter([textResponse('one'), textResponse('two')])
+    const harness = await mount(adapter, presetRegistry(ids))
+    const minimal = await harness.createAgent('minimal-agent')
+    const standard = await harness.createAgent('standard-agent')
+
+    expect(stateOf(harness).appliesTo(minimal)).toBe(true)
+    expect(stateOf(harness).appliesTo(standard)).toBe(false)
+    expect(stateOf(harness).appliesToScope(minimal)).toBe(true)
+    expect(stateOf(harness).appliesToScope(standard)).toBe(false)
+    expect(stateOf(harness).appliesToScope({})).toBe(false)
+
+    await harness.runPrompt(minimal, 'hello')
+    await harness.runPrompt(standard, 'hello')
+
+    expect(requestText(adapter, 0)).toContain('Minimal chat only.')
+    expect(adapter.requests[0]?.tools ?? []).toHaveLength(0)
+    expect(requestText(adapter, 1)).toContain('Coding-agent execution contract')
+    expect((adapter.requests[1]?.tools ?? []).length).toBeGreaterThan(0)
+  })
+
+  it('moves the replacement and restores tools when the target preset changes', async () => {
+    await writeStored('For minimal.', 'minimal')
+    const ids = new Map([['minimal-agent', 'minimal'], ['standard-agent', 'standard']])
+    const adapter = new MockAdapter([
+      textResponse('one'), textResponse('two'), textResponse('three'), textResponse('four'),
+    ])
+    const harness = await mount(adapter, presetRegistry(ids))
+    const minimal = await harness.createAgent('minimal-agent')
+    const standard = await harness.createAgent('standard-agent')
+
+    await harness.runPrompt(minimal, 'first')
+    await harness.runPrompt(standard, 'first')
+    expect(adapter.requests[0]?.tools ?? []).toHaveLength(0)
+    expect((adapter.requests[1]?.tools ?? []).length).toBeGreaterThan(0)
+
+    stateOf(harness).set(true, 'For standard.', 'standard')
+    await harness.runPrompt(minimal, 'second')
+    await harness.runPrompt(standard, 'second')
+
+    expect(requestText(adapter, 2)).toContain('Coding-agent execution contract')
+    expect((adapter.requests[2]?.tools ?? []).length).toBeGreaterThan(0)
+    expect(requestText(adapter, 3)).toContain('For standard.')
+    expect(adapter.requests[3]?.tools ?? []).toHaveLength(0)
   })
 })

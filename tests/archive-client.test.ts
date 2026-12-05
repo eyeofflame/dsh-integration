@@ -94,5 +94,7 @@ describe('client bundle', () => {
     expect(registrations.filter(entry => entry.options.key === 'dsh-efm-integration-system-prompt')).toHaveLength(1)
     expect(source).toContain('/plugins/dsh-efm-integration/system-prompt')
     expect(source).toContain('SYSTEM_PROMPT_CHANGE')
+    expect(source).toContain('targetPreset')
+    expect(source).toContain('全部预设')
   })
 })

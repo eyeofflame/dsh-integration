@@ -83,7 +83,11 @@ function request(method: string, body?: unknown, headers: Record<string, string>
   }
 }
 
-async function setup(config: IntegrationPrompt.Config = {}, admission: unknown = OWNER): Promise<Harness> {
+async function setup(
+  config: IntegrationPrompt.Config = {},
+  admission: unknown = OWNER,
+  registry?: unknown,
+): Promise<Harness> {
   let route: { kind?: string; path?: string } = {}
   let handler: ((req: unknown, res: unknown) => Promise<void>) | undefined
   let current = admission
@@ -93,6 +97,7 @@ async function setup(config: IntegrationPrompt.Config = {}, admission: unknown =
     effect: (task: () => unknown) => task(),
     provide: () => () => {},
     on: () => () => {},
+    get: (name: string) => name === 'agentPresets' ? registry : undefined,
     connection: { admit: () => current },
     systemPrompt: {
       section: () => {},
@@ -148,6 +153,10 @@ describe('system prompt management route', () => {
       source: 'default',
       lockedByConfig: false,
       pureMode: false,
+      targetPreset: null,
+      presets: [],
+      defaultPresetId: '',
+      targetPresetAvailable: true,
       text: expect.stringContaining('Coding-agent execution contract'),
     })
   })
@@ -185,8 +194,9 @@ describe('system prompt management route', () => {
       length: Buffer.byteLength('Answer only in French.'),
     })
     expect(JSON.parse(await readFile(storePath(harness.home), 'utf8'))).toMatchObject({
-      version: 1,
+      version: 2,
       text: 'Answer only in French.',
+      targetPreset: null,
     })
 
     const cleared = await post(harness, { action: 'clear' })
@@ -221,5 +231,79 @@ describe('system prompt management route', () => {
     const failed = await post(harness, { action: 'save', text: 'Will not persist.' })
     expect(failed.status).toBe(500)
     expect(await get(harness)).toMatchObject({ source: 'default', pureMode: false })
+  })
+
+  it('reads a version 1 record as targeting every preset', async () => {
+    await mkdir(join(home!, 'plugins', 'dsh-efm-integration'), { recursive: true })
+    await writeFile(storePath(home!), JSON.stringify({
+      version: 1, text: 'Legacy prompt.', updatedAt: 'earlier',
+    }), 'utf8')
+
+    const harness = await setup()
+    expect(await get(harness)).toMatchObject({
+      source: 'custom', pureMode: true, text: 'Legacy prompt.', targetPreset: null,
+    })
+  })
+
+  it('saves a prompt for one preset and validates the target against the roster', async () => {
+    const registry = {
+      defaultId: 'standard',
+      list: async () => [
+        { id: 'standard', name: 'Standard' },
+        { id: 'minimal', name: 'Minimal', description: 'Few tools' },
+        { id: 'broken', broken: 'missing service' },
+      ],
+      composedPreset: () => undefined,
+    }
+    const harness = await setup({}, OWNER, registry)
+
+    expect(await get(harness)).toMatchObject({
+      defaultPresetId: 'standard',
+      presets: [
+        { id: 'standard', name: 'Standard', isDefault: true },
+        { id: 'minimal', name: 'Minimal', description: 'Few tools', isDefault: false },
+      ],
+    })
+
+    const saved = await post(harness, {
+      action: 'save', text: 'Only for minimal.', targetPreset: 'minimal',
+    })
+    expect(saved.status).toBe(200)
+    expect(await get(harness)).toMatchObject({
+      source: 'custom', pureMode: true, text: 'Only for minimal.',
+      targetPreset: 'minimal', targetPresetAvailable: true,
+    })
+    expect(JSON.parse(await readFile(storePath(harness.home), 'utf8'))).toMatchObject({
+      version: 2, targetPreset: 'minimal',
+    })
+
+    expect((await post(harness, {
+      action: 'save', text: 'No such preset.', targetPreset: 'missing',
+    })).status).toBe(400)
+    expect((await post(harness, {
+      action: 'save', text: 'Invalid target.', targetPreset: 42,
+    })).status).toBe(400)
+    expect(await get(harness)).toMatchObject({ targetPreset: 'minimal', text: 'Only for minimal.' })
+
+    expect((await post(harness, {
+      action: 'save', text: 'Everywhere.', targetPreset: 'all',
+    })).status).toBe(200)
+    expect(await get(harness)).toMatchObject({ targetPreset: null, text: 'Everywhere.' })
+  })
+
+  it('reports a stale target preset without applying it globally', async () => {
+    await mkdir(join(home!, 'plugins', 'dsh-efm-integration'), { recursive: true })
+    await writeFile(storePath(home!), JSON.stringify({
+      version: 2, text: 'Retired preset.', targetPreset: 'retired', updatedAt: 'earlier',
+    }), 'utf8')
+
+    const harness = await setup({}, OWNER, {
+      defaultId: 'standard',
+      list: async () => [{ id: 'standard' }],
+      composedPreset: () => undefined,
+    })
+    expect(await get(harness)).toMatchObject({
+      source: 'custom', pureMode: true, targetPreset: 'retired', targetPresetAvailable: false,
+    })
   })
 })

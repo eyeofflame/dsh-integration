@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 `dsh-efm-integration` 是一个 DeepSeek Harness（DSH）插件包，为同一个底层模型补上编码纪律、
-技能路由、验证以及归档会话维护能力。它不会替换模型、分叉 DSH，也不会修改上游的
+技能路由以及归档会话维护能力。它不会替换模型、分叉 DSH，也不会修改上游的
 DeepSeek Harness 代码。
 
 ## 增加了什么
@@ -13,7 +13,6 @@ DeepSeek Harness 代码。
 | `prompt` | 在 system prompt 中加入"先行动"的编码契约。 |
 | `skill-router` | 发布 `whenToUse` 路由提示，注入 `always-load` 或常驻技能正文，并对未变化的内容去重。 |
 | `skill-guard` | 在所需技能加载完成之前拒绝被配置的工具。 |
-| `verification` | 当一轮改动文件却没有执行可识别的验证命令时，发出一次纠正提示。 |
 | `command-guard` | 在执行前拒绝长时间前台 sleep 与文件系统根目录扫描。 |
 | `bundled-skill` | 随包提供 `powershell-usage` 技能，无需复制到用户目录。 |
 | `archive-cleaner` | 增加一个可永久删除归档会话及其子会话的侧栏页面。 |
@@ -93,16 +92,23 @@ profile 中应包含 `dsh-efm-integration-client-anchor` 行，以及 `cordis.pa
 `$DSH_HOME/plugins/dsh-efm-integration/system-prompt.json`，从下一个模型步骤开始生效，无需重启
 DSH。**恢复默认**会删除该文件并恢复本包的执行契约。文本上限为 128 KiB（UTF-8）。
 
-保存提示词后进入**纯净模式**：
+页面还提供 **agent 预设**选择器。保存的文本可以只针对某个 DSH 预设（`standard`、`minimal` 等），
+也可以选择 **全部预设**（保持原有的全局行为）。只有使用该预设的会话会收到替换文本和纯净模式的
+效果；其他预设保留各自的提示词、运行时上下文、工具和插件注入。选择器只列出 DSH 当前声明的可用
+预设，故障预设会被隐藏。若已保存的目标预设后来消失，页面会提示它已失效，而不会悄悄变成全局生效。
+旧版单段提示词会自动迁移为「全部预设」。
+
+保存提示词后，目标会话进入**纯净模式**：
 
 - 该文本成为唯一发送给模型的 system prompt；harness 身份、技能路由、MCP 说明、工具指引以及其他
   插件的小节全部不发送。
-- `skill-router` 与 `verification` 停止注入 user 角色消息。
-- 可选的运行时上下文快照（例如当前目录）被关闭。
-- 所有 agent 的全局工具都被拒绝，因此模型既看不到工具 schema，也无法执行工具。
+- 这些会话中 `skill-router` 停止注入 user 角色消息。
+- 这些会话的可选运行时上下文快照（例如当前目录）被关闭。
+- 使用目标预设的 agent 的工具会被拒绝（选择「全部预设」时则对所有 agent 生效），因此模型看不到
+  工具 schema，也无法执行工具。
 
-配置优先：如果插件行设置了 `prompt`/`promptFile`，页面只读，配置替换保持原有语义（工具和运行时
-上下文仍然存在）。管理路由要求 owner 身份、同源请求，以及
+配置优先：如果插件行设置了 `prompt`/`promptFile`，页面只读，配置替换仍保持原有的全局语义（工具和
+运行时上下文仍然存在）。管理路由要求 owner 身份、同源请求，以及
 `x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE` 请求头。
 
 纯净模式有三点限制：DSH 会把提示词变更记录为 Session 里的 `system/message` 事件；直接在 agent
@@ -154,28 +160,6 @@ requiredSkillsByTool:
 被拒绝的调用会收到确切的技能名，并必须在加载后重试。成功的 `skill` 调用、用户显式调用
 技能、常驻技能注入，或恢复的历史会话中匹配的事件，都能满足门禁要求。可以在同一个配置
 键下追加更多"工具/技能"组合。
-
-## 验证门
-
-该门禁会识别成功的 `write`、`edit`、`apply_patch` 与 `str_replace_editor` 调用。如果一轮
-在产生改动后停止，却没有执行可识别的成功验证命令，它会发出一次纠正提示。
-
-默认命令模式覆盖 npm/pnpm/yarn/bun 的 `test`、`typecheck`、`lint`、`build`，以及 pytest、
-vitest、jest、Cargo test、Go test、.NET test、Maven test 与 Gradle test。项目自定义命令可以
-覆盖该模式：
-
-```yaml
-- id: dsh-efm-integration-verification
-  config:
-    mutationTools:
-      - write
-      - edit
-      - apply_patch
-    verificationCommandPattern: '(?:^|\s)(?:just\s+test|make\s+check)\b'
-    maxRemindersPerTurn: 1
-```
-
-该提醒只是建议，默认每轮最多触发一次续跑。
 
 ## 修复旧版本写入的会话
 
@@ -236,8 +220,7 @@ DSH 自带 LSP 栈（`@deepseek-ai/dsh-lsp`、`@deepseek-ai/dsh-lsp-stdio`、
 provider，以及面向模型的 `lsp` 工具。
 
 能力层只提供四个只读操作：`goToDefinition`、`findReferences`、`goToImplementation`、`hover`。
-DSH 刻意不包含诊断、符号列表、重命名与格式化，本包也不额外提供。要做正确性校验请使用
-`verification`（或直接跑编译器）。
+DSH 刻意不包含诊断、符号列表、重命名与格式化，本包也不额外提供。正确性校验请直接跑编译器。
 
 ### 侧栏页面
 
@@ -321,19 +304,10 @@ DSH 的 MCP 客户端支持按需加载工具，但本包不会改写不属于�
 
 ```powershell
 pnpm install            # 会执行 prepare 并构建 lib/
-pnpm test               # 全部测试
-pnpm run typecheck      # 覆盖 src/ 与 tests/
 pnpm run build          # src/ -> lib/
 ```
 
-只跑一个测试文件：
-
-```powershell
-pnpm exec vitest run tests/skill-guard.test.ts
-```
-
-`lib/` 是生成产物且不提交。`client.js` 手工维护，客户端测试会直接在 VM 中执行它。打包前
-请先构建，再检查 tarball：
+`lib/` 是生成产物且不提交。`client.js` 手工维护。打包前请先构建，再检查 tarball：
 
 ```powershell
 pnpm pack --pack-destination .pack

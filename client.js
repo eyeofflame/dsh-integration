@@ -309,12 +309,18 @@ window.__ModuleLoader__.load({
     }
 
     function SystemPromptPage() {
-      const initial = { loading: true, source: 'default', text: '', length: 0, pureMode: false, lockedByConfig: false, maxPromptBytes: 0, error: '' }
+      const initial = {
+        loading: true, source: 'default', text: '', length: 0, pureMode: false,
+        lockedByConfig: false, maxPromptBytes: 0, error: '',
+        presets: [], targetPreset: null, defaultPresetId: '', targetPresetAvailable: true,
+      }
       const [state, setState] = useState(initial)
       const [draft, setDraft] = useState('')
+      const [draftTarget, setDraftTarget] = useState('all')
       const [busy, setBusy] = useState(false)
 
       const apply = (payload) => {
+        const target = !payload.targetPreset || payload.targetPreset === 'all' ? 'all' : payload.targetPreset
         setState({
           loading: false,
           source: payload.source || 'default',
@@ -324,8 +330,13 @@ window.__ModuleLoader__.load({
           lockedByConfig: payload.lockedByConfig === true,
           maxPromptBytes: payload.maxPromptBytes || 0,
           error: '',
+          presets: Array.isArray(payload.presets) ? payload.presets : [],
+          targetPreset: target === 'all' ? null : target,
+          defaultPresetId: payload.defaultPresetId || '',
+          targetPresetAvailable: payload.targetPresetAvailable !== false,
         })
         if (payload.source !== 'default') setDraft(payload.text || '')
+        setDraftTarget(target)
       }
 
       useEffect(() => {
@@ -367,13 +378,40 @@ window.__ModuleLoader__.load({
       }
 
       const sourceLabel = { config: '由 cordis.patch.yml 配置', custom: '自定义（纯净模式）', default: '默认执行契约' }[state.source] || state.source
+      const presetOptions = [{ value: 'all', label: '全部预设（保持原有全局行为）' }].concat(
+        state.presets.map(preset => ({
+          value: preset.id,
+          label: `${preset.name || preset.id}${preset.isDefault ? '（默认）' : ''}`,
+        })),
+      )
+      if (state.targetPreset && !state.presets.some(preset => preset.id === state.targetPreset)) {
+        presetOptions.push({ value: state.targetPreset, label: `${state.targetPreset}（已失效）` })
+      }
+      const targetLabel = state.targetPreset === null
+        ? '全部预设'
+        : state.presets.find(preset => preset.id === state.targetPreset)?.name || state.targetPreset
 
       return React.createElement('main', { style: pageStyle }, React.createElement('section', { style: cardStyle },
       React.createElement('h1', { style: { margin: '0 0 12px', fontSize: '24px' } }, '系统提示词'),
       React.createElement('p', { style: { color: '#aaa', lineHeight: 1.7 } },
-        '填入一段提示词并保存后，模型只会收到这段文字：技能路由、MCP/工具说明、运行时上下文快照都会被去掉，工具调用也会被关闭。点击“恢复默认”可回到当前执行契约。'),
+        '填入一段提示词并保存后，模型只会收到这段文字：技能路由、MCP/工具说明、运行时上下文快照都会被去掉，工具调用也会被关闭。可选择只对某个 agent preset 生效，其他预设不受影响；“全部预设”保持原有全局行为。点击“恢复默认”可回到当前执行契约。'),
       state.loading && React.createElement('p', null, '正在读取配置…'),
-      !state.loading && React.createElement('p', { style: { fontSize: '15px' } }, `当前来源：${sourceLabel}；长度：${state.length} 字节；纯净模式：${state.pureMode ? '开启' : '关闭'}`),
+      !state.loading && React.createElement('p', { style: { fontSize: '15px' } }, `当前来源：${sourceLabel}；长度：${state.length} 字节；纯净模式：${state.pureMode ? '开启' : '关闭'}；目标预设：${targetLabel}`),
+      state.source === 'custom' && !state.targetPresetAvailable && React.createElement('div', { style: noticeStyle },
+        '当前目标预设已不在可用列表中，替换暂时不会生效。请重新选择预设，或恢复默认。'),
+      React.createElement('label', { style: { display: 'block', marginTop: '12px' } },
+        React.createElement('span', { style: { fontSize: '13px', color: '#999' } }, '替换范围（agent preset）'),
+        React.createElement('select', {
+          value: draftTarget,
+          onChange: event => setDraftTarget(event.target.value),
+          disabled: busy || state.lockedByConfig,
+          style: {
+            display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '8px', padding: '10px',
+            borderRadius: '10px', border: '1px solid #555', background: '#0003', color: 'inherit',
+          },
+        }, presetOptions.map(option => React.createElement('option', {
+          key: option.value, value: option.value,
+        }, option.label)))),
       state.lockedByConfig && React.createElement('div', { style: noticeStyle },
         'cordis.patch.yml 已配置 prompt/promptFile，配置优先；此页面只读。'),
       state.error && React.createElement('pre', {
@@ -399,7 +437,7 @@ window.__ModuleLoader__.load({
         React.createElement('button', {
           type: 'button',
           disabled: busy || state.lockedByConfig || draft.trim().length === 0,
-          onClick: () => post({ action: 'save', text: draft }),
+          onClick: () => post({ action: 'save', text: draft, targetPreset: draftTarget }),
           style: {
             appearance: 'none', border: 0, borderRadius: '8px', padding: '10px 16px', cursor: 'pointer',
             background: '#1f6f43', color: 'white', fontWeight: 600,

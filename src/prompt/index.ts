@@ -2,12 +2,20 @@ import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 
 import { MAX_BODY_BYTES, messageOf, readJson, sameOrigin, writeJson, writeText } from './http.js'
-import { createPureMode, type PureMode } from './pure-mode.js'
-import { clearStored, MAX_PROMPT_BYTES, readStored, validatePromptText, writeStored } from './store.js'
+import { createPureMode, presetRegistryOf, type PresetRow, type PureMode } from './pure-mode.js'
+import {
+  clearStored,
+  MAX_PROMPT_BYTES,
+  readStored,
+  validatePromptText,
+  validateTargetPreset,
+  writeStored,
+} from './store.js'
 
 export const name = 'dsh-efm-integration-prompt'
 export const inject = ['systemPrompt', 'webServer', 'connection']
@@ -62,10 +70,11 @@ const CONTRACT = `
 /**
  * Add the coding-agent execution contract to the system prompt, or replace the
  * whole system prompt when `prompt` or `promptFile` is configured. A sidebar
- * saved prompt has the same replacement effect at runtime: the assembly
- * waterfall substitutes it on every step, suppresses optional runtime context,
- * and denies global tools for every agent. Deployment configuration wins over
- * the sidebar, which then becomes read-only.
+ * saved prompt replaces the prompt of its target agent preset: the assembly
+ * waterfall substitutes it for matching agents, suppresses their optional
+ * runtime context, and denies their tools. The "all presets" target keeps the
+ * original global behavior. Deployment configuration still wins and makes the
+ * sidebar read-only.
  * @param ctx - plugin context carrying the prompt, web server, and connection seams.
  * @param config - optional complete replacement; invalid input fails at load.
  */
@@ -73,16 +82,19 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const configured = await resolveReplacement(config)
   const lockedByConfig = configured !== undefined
   let savedText = ''
+  let savedTarget = null as ReturnType<typeof validateTargetPreset>
   if (!lockedByConfig) {
     try {
-      savedText = (await readStored())?.text ?? ''
+      const saved = await readStored()
+      savedText = saved?.text ?? ''
+      savedTarget = saved?.targetPreset ?? null
     } catch (error: unknown) {
       ctx.logger.warn(`system-prompt: ignoring unreadable saved prompt: ${messageOf(error)}`)
     }
   }
   const pure: PureMode = createPureMode(ctx, lockedByConfig
     ? undefined
-    : { enabled: savedText.length > 0, text: savedText })
+    : { enabled: savedText.length > 0, text: savedText, targetPreset: savedTarget })
 
   if (configured !== undefined) {
     ctx.systemPrompt.section({
@@ -101,9 +113,9 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   }
 
   if (!lockedByConfig) {
-    ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
+    ctx.on('system-prompt/assemble', async (assembly, context, next) => {
       const result = await next()
-      if (!pure.enabled) return result
+      if (!pure.appliesToScope(context.scope)) return result
       return {
         ...result,
         sections: [{
@@ -115,7 +127,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     }, { prepend: true })
   }
 
-  const snapshot = () => {
+  const snapshot = async () => {
+    const presets = await presetOptions(ctx)
     const source = lockedByConfig ? 'config' : pure.enabled ? 'custom' : 'default'
     const text = lockedByConfig ? configured ?? '' : pure.enabled ? pure.text : CONTRACT
     return {
@@ -124,6 +137,11 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       text,
       length: Buffer.byteLength(text, 'utf8'),
       pureMode: pure.enabled,
+      targetPreset: pure.targetPreset,
+      presets,
+      defaultPresetId: presetRegistryOf(ctx)?.defaultId ?? '',
+      targetPresetAvailable: pure.targetPreset === null
+        || presets.some(preset => preset.id === pure.targetPreset),
       maxPromptBytes: MAX_PROMPT_BYTES,
     }
   }
@@ -146,7 +164,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       return
     }
     if (req.method === 'GET') {
-      writeJson(res, 200, snapshot())
+      writeJson(res, 200, await snapshot())
       return
     }
     if (req.method !== 'POST') {
@@ -175,20 +193,26 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     const action = body['action']
     if (action === 'save') {
       let text: string
+      let targetPreset: ReturnType<typeof validateTargetPreset>
       try {
         text = validatePromptText(body['text'])
+        targetPreset = validateTargetPreset(body['targetPreset'])
       } catch (error: unknown) {
         writeJson(res, 400, { error: messageOf(error) })
         return
       }
+      if (targetPreset !== null && !(await presetOptions(ctx)).some(preset => preset.id === targetPreset)) {
+        writeJson(res, 400, { error: `unknown agent preset "${targetPreset}"` })
+        return
+      }
       try {
-        await writeStored(text)
-        pure.set(true, text)
+        await writeStored(text, targetPreset)
+        pure.set(true, text, targetPreset)
       } catch (error: unknown) {
         writeJson(res, 500, { error: messageOf(error) })
         return
       }
-      writeJson(res, 200, snapshot())
+      writeJson(res, 200, await snapshot())
       return
     }
     if (action === 'clear') {
@@ -199,7 +223,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         writeJson(res, 500, { error: messageOf(error) })
         return
       }
-      writeJson(res, 200, snapshot())
+      writeJson(res, 200, await snapshot())
       return
     }
     writeJson(res, 400, { error: 'action must be "save" or "clear"' })
@@ -213,6 +237,26 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     }),
     'dsh-efm-integration: system prompt management route',
   )
+}
+
+interface PresetOption extends PresetRow {
+  readonly isDefault: boolean
+}
+
+/** Read the usable agent-preset roster for the sidebar selector. */
+async function presetOptions(ctx: Context): Promise<PresetOption[]> {
+  const registry = presetRegistryOf(ctx)
+  if (registry === undefined) return []
+  const rows = await registry.list()
+  const defaultId = registry.defaultId
+  return rows
+    .filter(row => row.broken === undefined)
+    .map(row => ({
+      id: row.id,
+      isDefault: row.id === defaultId,
+      ...(row.name === undefined ? {} : { name: row.name }),
+      ...(row.description === undefined ? {} : { description: row.description }),
+    }))
 }
 
 /** Validate the optional replacement and load it from disk when a file is named. */
