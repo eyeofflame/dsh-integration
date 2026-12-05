@@ -68,6 +68,13 @@ export interface PureMode {
   appliesTo(agent: Agent): boolean
   /** Whether one prompt assembly belongs to the targeted preset. */
   appliesToScope(scope: object | undefined): boolean
+  /**
+   * Record the context names one assembly produced and shadow each with an
+   * empty required scoped provider, so `refreshContext()` cannot restore real
+   * values at request admission. No-op when the mode is off or the scope does
+   * not belong to the target.
+   */
+  observeContexts(scope: object | undefined, names: readonly string[]): void
   /** Observe state changes so the management route can report the current mode. */
   subscribe(listener: (state: PureMode) => void): () => void
 }
@@ -96,6 +103,7 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
   const restrictions = new Map<Agent, () => void>()
   const contextSuppressors = new Map<Agent, () => void>()
   const contextShadows = new Map<Agent, () => void>()
+  const dynamicShadows = new Map<Agent, Map<string, () => void>>()
   let globalSuppressor: (() => void) | undefined
 
   /** The working-directory context this plugin blanks for pure-mode agents. */
@@ -173,6 +181,13 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
     }
   }
 
+  const releaseDynamicShadows = (agent: Agent): void => {
+    const installed = dynamicShadows.get(agent)
+    if (installed === undefined) return
+    dynamicShadows.delete(agent)
+    for (const dispose of installed.values()) dispose()
+  }
+
   const installContextShadow = (agent: Agent): void => {
     if (contextShadows.has(agent)) return
     const disposers = [
@@ -190,6 +205,44 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
     if (dispose === undefined) return
     contextShadows.delete(agent)
     dispose()
+    releaseDynamicShadows(agent)
+  }
+
+  /**
+   * Blank every context name observed in one assembly for the matching agent.
+   * Required contexts are an open set — the working-directory snapshot and the
+   * subagent identity are both registered `required: true` — and
+   * `refreshContext()` restores every missing required entry at request
+   * admission. Recording the names the waterfall just saw and shadowing each
+   * with an empty required scoped provider keeps admission resolution empty no
+   * matter which plugins contribute. Attempted names are remembered so a
+   * failed shadow (a same-scope duplicate, for example) is not retried.
+   */
+  const observeContexts = (scope: object | undefined, names: readonly string[]): void => {
+    if (!enabled || names.length === 0) return
+    const agent = scope === undefined ? undefined : byScope.get(scope)
+    if (agent === undefined || !state.appliesTo(agent)) return
+    let installed = dynamicShadows.get(agent)
+    if (installed === undefined) {
+      installed = new Map()
+      dynamicShadows.set(agent, installed)
+    }
+    for (const name of names) {
+      if (installed.has(name)) continue
+      try {
+        const prompt = agent.ctx.systemPrompt
+        installed.set(name, prompt.context({
+          name,
+          order: 0,
+          required: true,
+          interpolate: false,
+          text: () => '',
+        }))
+      } catch (error: unknown) {
+        installed.set(name, () => {})
+        ctx.logger.warn(`system-prompt: could not blank the ${JSON.stringify(name)} context: ${messageOf(error)}`)
+      }
+    }
   }
 
   const syncGlobalSuppressor = (): void => {
@@ -219,7 +272,9 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
       targetPreset = nextTargetPreset
       syncGlobalSuppressor()
       // Personas mirror the saved text, so reinstall the shadows on any change.
-      for (const agent of [...contextShadows.keys()]) releaseContextShadow(agent)
+      for (const agent of [...contextShadows.keys(), ...dynamicShadows.keys()]) {
+        releaseContextShadow(agent)
+      }
       for (const agent of agents) sync(agent)
       for (const listener of listeners) listener(state)
     },
@@ -235,6 +290,9 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
       if (scope === undefined) return false
       const agent = byScope.get(scope)
       return agent !== undefined && state.appliesTo(agent)
+    },
+    observeContexts(scope: object | undefined, names: readonly string[]): void {
+      observeContexts(scope, names)
     },
     subscribe(listener: (state: PureMode) => void): () => void {
       listeners.add(listener)

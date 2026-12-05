@@ -36,6 +36,8 @@ export interface Config {
 const ROUTE = '/plugins/dsh-efm-integration/system-prompt'
 const CONFIRM_HEADER = 'x-dsh-efm-integration-confirm'
 const CONFIRM_VALUE = 'SYSTEM_PROMPT_CHANGE'
+/** Message source kind of DSH's time-context plugin snapshots. */
+const TIME_CONTEXT_SOURCE = 'time-context'
 
 const CONTRACT = `
 # Coding-agent execution contract
@@ -118,8 +120,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       if (!pure.appliesToScope(context.scope)) return result
       // Pure mode sends no runtime context at all. The working-directory
       // listener re-adds its required snapshot after `next()`, so blank the
-      // whole list here; the scoped empty shadow registered by pure mode keeps
-      // `refreshContext()` from restoring the real value at admission.
+      // whole list here; the observed names are shadowed with empty required
+      // providers so `refreshContext()` cannot restore real values at request
+      // admission.
+      pure.observeContexts(context.scope, result.contexts.map(entry => entry.name))
       return {
         ...result,
         contexts: [],
@@ -129,6 +133,22 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
           interpolate: false,
         }],
       }
+    }, { prepend: true })
+
+    // The time-context plugin appends its per-step timestamp as an entering
+    // user message from a prepended pre-step listener, which the prompt
+    // assembly never sees. Registering prepended as well (after it, so this
+    // listener runs first) puts its message inside this `next()` result, where
+    // it can be stripped before the step is entered.
+    ctx.on('agent/pre-step', async ({ agent }, next) => {
+      const decision = await next()
+      if (decision.kind === 'reject' || !pure.appliesTo(agent)) return decision
+      const messages = decision.messages.filter(message => (
+        (message.source as { kind: string }).kind !== TIME_CONTEXT_SOURCE
+      ))
+      return messages.length === decision.messages.length
+        ? decision
+        : { ...decision, messages }
     }, { prepend: true })
   }
 

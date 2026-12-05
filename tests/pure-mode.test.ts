@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -29,7 +30,11 @@ afterEach(async () => {
   home = undefined
 })
 
-async function mount(adapter: MockAdapter, registry?: unknown): Promise<AgentHarness> {
+async function mount(
+  adapter: MockAdapter,
+  registry?: unknown,
+  beforePlugin?: (harness: AgentHarness) => void,
+): Promise<AgentHarness> {
   const harness = await createAgentHarness(adapter)
   if (registry !== undefined) {
     (harness.ctx as unknown as { provide(name: string, value: unknown): void })
@@ -45,6 +50,7 @@ async function mount(adapter: MockAdapter, registry?: unknown): Promise<AgentHar
   }))
   harness.ctx.provide('webServer', { register: () => () => {} })
   harness.ctx.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) })
+  beforePlugin?.(harness)
   await harness.ctx.plugin(IntegrationPrompt)
   return harness
 }
@@ -217,5 +223,55 @@ describe('pure system prompt mode', () => {
     expect(assembly.sections[0]?.text).toContain('Saved replacement for minimal.')
     expect(assembly.sections[0]?.text).not.toContain('helpful software engineer assistant.')
     expect(assembly.contexts).toHaveLength(0)
+  })
+
+  it('blanks required contexts at request admission, not just in the waterfall', async () => {
+    await writeStored('Chat only.')
+    const adapter = new MockAdapter([textResponse('done')])
+    const harness = await mount(adapter)
+    // Like DSH's `subagent:identity`, a required context survives suppression
+    // and `refreshContext()` restores it when the accepted list lacks it.
+    harness.ctx.systemPrompt.context({
+      name: 'subagent:identity',
+      order: 0,
+      required: true,
+      interpolate: false,
+      text: () => 'You are the root agent. Your name is "lead".',
+    })
+    const agent = await harness.createAgent()
+
+    await harness.runPrompt(agent, 'hello')
+
+    const text = requestText(adapter, 0)
+    expect(text).toContain('Chat only.')
+    expect(text).not.toContain('root agent')
+    expect(text).not.toContain('The following information describes your current session')
+  })
+
+  it('strips the time-context plugin snapshot from the entering messages', async () => {
+    await writeStored('Chat only.')
+    const adapter = new MockAdapter([textResponse('done')])
+    const harness = await mount(adapter, undefined, harness => {
+      // Mimic DSH's time-context plugin: a prepended pre-step listener that
+      // appends its snapshot after the rest of the chain has run.
+      harness.ctx.on('agent/pre-step', async (_payload, next) => {
+        const decision = await next()
+        if (decision.kind === 'reject') return decision
+        return {
+          ...decision,
+          messages: [...decision.messages, createUserMessage({
+            content: [{ type: 'text', text: 'Time sampled while preparing turn 1, step 1: now.' }],
+            source: { kind: 'time-context' } as never,
+          })],
+        }
+      }, { prepend: true })
+    })
+    const agent = await harness.createAgent()
+
+    await harness.runPrompt(agent, 'hello')
+
+    const text = requestText(adapter, 0)
+    expect(text).toContain('Chat only.')
+    expect(text).not.toContain('Time sampled')
   })
 })

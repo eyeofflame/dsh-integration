@@ -119,11 +119,13 @@ A saved prompt activates **pure mode** for its target:
   routing, MCP instructions, tool guidance, and other plugins' sections are not
   sent.
 - `skill-router` stops injecting user-role messages for those sessions.
-- Runtime-context snapshots are stripped entirely — including the required
-  working-directory snapshot that plain suppression keeps. A session that
-  already retained a snapshot records one "runtime context: none" reminder when
-  pure mode starts applying; snapshots already committed to history are never
-  rewritten.
+- Runtime-context snapshots are stripped entirely — including every required
+  context that plain suppression keeps (the working-directory snapshot, the
+  subagent identity, and any other plugin's required context). The time-context
+  plugin's per-step timestamp message is filtered out of the entering messages
+  as well. A session that already retained a snapshot records one
+  "runtime context: none" reminder when pure mode starts applying; snapshots
+  already committed to history are never rewritten.
 - Presets whose persona is a complete prompt (for example the bundled
   `minimal` preset) are overridden as well: the persona section is shadowed in
   the session's scope, so the saved prompt stays the only system prompt.

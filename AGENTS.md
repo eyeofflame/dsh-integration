@@ -123,13 +123,18 @@ config and the corresponding tests.
   an assembly through `context.scope` (the Agent object) and
   `agentPresets.composedPreset(agent.ctx)`; use the optional registry service so
   harnesses without presets keep the global fallback. Runtime context is
-  blanked, not merely suppressed: `working-directory:current` is a required
-  context and `refreshContext()` restores missing required entries at request
-  admission, so pure mode registers a scoped empty shadow of
-  `working-directory:current` on each matching agent and returns `contexts: []`
-  from the waterfall. Empty sections render to nothing; a session that already
+  blanked, not merely suppressed: required contexts (`working-directory:current`,
+  `subagent:identity`, and any other plugin's required entry) and
+  `refreshContext()` restores missing required entries at request admission. The
+  waterfall records every context name it saw for the matching agent and
+  pure-mode installs an empty required scoped shadow per name, so admission
+  resolves each to empty text; the waterfall also returns `contexts: []`.
+  Empty sections render to nothing; a session that already
   retained a snapshot records one cleared reminder, and committed history is
-  never rewritten. Complete-prompt personas (for example the bundled `minimal`
+  never rewritten. The time-context plugin appends its timestamp as an entering
+  user message from a prepended `agent/pre-step` listener, so a prepended
+  snapshot filters `source.kind === 'time-context'` from the post-`next()`
+  decision. Complete-prompt personas (for example the bundled `minimal`
   preset's persona) are defused by a same-name scoped shadow of
   `deployment:persona-prefix` without `complete`, so the waterfall substitution
   survives the post-waterfall complete-section restore; the shadow is released
