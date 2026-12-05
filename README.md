@@ -32,6 +32,17 @@ to load both halves.
 
 ## Install
 
+From npm (the published package, no build needed):
+
+```sh
+dsh plugin --profile web add dsh-efm-integration
+```
+
+`dsh plugin add` runs pnpm under the hood, so this resolves against the registry
+your profile's pnpm uses. A freshly published version may take a while to reach
+the npmmirror mirror; check with `pnpm view dsh-efm-integration version` or point
+the profile at the official registry.
+
 From a local checkout:
 
 ```sh
@@ -41,7 +52,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-efm-integration
 From a Git repository:
 
 ```sh
-dsh plugin --profile web add github:<owner>/dsh-efm-integration
+dsh plugin --profile web add github:eyeofflame/dsh-efm-integration
 ```
 
 Installing from a source checkout can run the package's `prepare` script, which

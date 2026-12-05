@@ -135,5 +135,8 @@
     "vitest": "^3.2.0",
     "zod": "4.6.6"
   },
-  "packageManager": "pnpm@10.18.3"
+  "packageManager": "pnpm@10.18.3",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/"
+  }
 }

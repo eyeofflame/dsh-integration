@@ -30,6 +30,16 @@ DeepSeek Harness 代码。
 
 ## 安装
 
+从 npm 安装已发布的包（无需本地构建）：
+
+```sh
+dsh plugin --profile web add dsh-efm-integration
+```
+
+`dsh plugin add` 底层运行的是 pnpm，因此会按 profile 所用 pnpm 的源解析。刚发布的版本可能
+需要等待 npmmirror 镜像同步；可用 `pnpm view dsh-efm-integration version` 检查，或将 profile
+临时指向官方源。
+
 从本地检出目录安装：
 
 ```sh
@@ -39,7 +49,7 @@ dsh plugin --profile web add /absolute/path/to/dsh-efm-integration
 从 Git 仓库安装：
 
 ```sh
-dsh plugin --profile web add github:<owner>/dsh-efm-integration
+dsh plugin --profile web add github:eyeofflame/dsh-efm-integration
 ```
 
 从源码检出目录安装时可能执行包自身的 `prepare` 脚本，它会用 TypeScript 构建 `lib/`。
