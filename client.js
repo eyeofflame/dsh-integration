@@ -11,12 +11,30 @@ window.__ModuleLoader__.load({
     const LSP_ENDPOINT = '/plugins/dsh-efm-integration/lsp-servers'
     const LSP_CONFIRM_VALUE = 'LSP_SERVER_CHANGE'
 
-    const cardStyle = {
-      maxWidth: '760px', width: '100%', border: '1px solid #5554', borderRadius: '16px', padding: '28px',
-    }
+    // The host renders `main` panels inside a flex column with `overflow: hidden`
+    // (ui-layout AppFrame: .centerCol / .mainPanel), so a page must fill the
+    // panel and scroll itself; viewport units and host-level scrolling do not
+    // exist here.
     const pageStyle = {
-      alignItems: 'flex-start', background: 'var(--dsh-color-bg, #111)', color: 'var(--dsh-color-text, #eee)',
-      display: 'flex', flexDirection: 'column', minHeight: '100vh', padding: '48px 24px', boxSizing: 'border-box',
+      flex: 1,
+      minHeight: 0,
+      width: '100%',
+      overflowY: 'auto',
+      display: 'flex',
+      justifyContent: 'center',
+      alignItems: 'flex-start',
+      padding: '32px 24px 56px',
+      boxSizing: 'border-box',
+      background: 'var(--dsh-color-bg, #111)',
+      color: 'var(--dsh-color-text, #eee)',
+    }
+    const cardStyle = {
+      width: '100%',
+      maxWidth: '820px',
+      border: '1px solid #5554',
+      borderRadius: '16px',
+      padding: '28px',
+      boxSizing: 'border-box',
     }
     const noticeStyle = {
       background: '#7a3d0033', border: '1px solid #e39b4c66', borderRadius: '10px', padding: '12px', marginBottom: '16px',
