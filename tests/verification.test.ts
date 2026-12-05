@@ -62,6 +62,24 @@ describe('integration verification gate', () => {
     expect(requestText(adapter, 2)).toContain('edited files')
   })
 
+  it('does not steer while pure mode is enabled', async () => {
+    const adapter = new MockAdapter([
+      toolCallResponse('w1', 'write', { path: 'src/a.ts' }),
+      textResponse('done'),
+    ])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    harness.ctx.provide('dshEfmPureMode', { enabled: true, text: 'Chat only.' })
+    await harness.ctx.plugin(IntegrationVerification)
+    await registerTools(harness)
+    const agent = await harness.createAgent()
+
+    await harness.runPrompt(agent, 'implement the change')
+
+    expect(adapter.requests).toHaveLength(2)
+    expect(requestText(adapter, 1)).not.toContain('Verification gate')
+  })
+
   it('does not steer after a successful test command', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('w1', 'write', { path: 'src/a.ts' }),

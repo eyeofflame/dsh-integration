@@ -36,6 +36,28 @@ describe('integration skill router', () => {
     expect(text).toContain('Use when Chromium works but Firefox is broken.')
   })
 
+  it('stops injecting skills while pure mode is enabled', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const harness = await createAgentHarness(adapter)
+    context = harness.ctx
+    harness.ctx.provide('dshEfmPureMode', { enabled: true, text: 'Chat only.' })
+    await harness.ctx.plugin(SkillRegistry)
+    await harness.ctx.plugin(IntegrationSkillRouter)
+    harness.ctx.skills.register({
+      name: 'firefox-fix',
+      description: 'Fix Firefox-only UI defects.',
+      whenToUse: 'Use when Chromium works but Firefox is broken.',
+      source: 'test',
+      content: '# Firefox fix',
+    })
+
+    const agent = await harness.createAgent()
+    await harness.runPrompt(agent, 'fix the Firefox shimmer')
+
+    expect(requestText(adapter, 0)).not.toContain('<dsh_efm_integration_skill_router>')
+    expect(requestText(adapter, 0)).not.toContain('# Firefox fix')
+  })
+
   it('injects an always-load skill body once', async () => {
     const adapter = new MockAdapter([textResponse('done')])
     const harness = await createAgentHarness(adapter)

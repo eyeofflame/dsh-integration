@@ -44,20 +44,22 @@ pnpm exec vitest run tests/skill-guard.test.ts   # one test file
 
 ## DSH reference source
 
-`../.dsh_src` is a read-only checkout of DSH tag `dsh-v0.2.2-rc.5` (commit
+`.dsh_src` is a read-only checkout of DSH tag `dsh-v0.2.2-rc.5` (commit
 `9c2670d3bce5275e0d1610272958121af87787bb`). Read it before changing runtime
-APIs. Do not edit it or commit it. Recreate it with:
+APIs. Do not edit it or commit it. Verify the checkout with `git rev-parse HEAD`
+and `git describe --tags --exact-match`; an older checkout here was found to be
+`dsh-v0.2.3-alpha.2`, whose prompt admission API differs. Recreate it with:
 
 ```powershell
 git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
-  https://github.com/deepseek-ai/deepseek-harness.git ..\.dsh_src
+  https://github.com/deepseek-ai/deepseek-harness.git .dsh_src
 ```
 
 ## Subpath modules
 
 | Subpath | Responsibility |
 | --- | --- |
-| `prompt` | Adds the coding-agent execution contract to the system prompt, or replaces the whole prompt when `prompt`/`promptFile` is configured. |
+| `prompt` | Adds the coding-agent execution contract, replaces the whole prompt when `prompt`/`promptFile` is configured, and owns the sidebar's runtime replacement plus pure mode. |
 | `skill-router` | Injects `whenToUse` routing hints and bodies of `always-load` or resident skills. |
 | `skill-guard` | Denies configured tools until their required skills are loaded. |
 | `verification` | Steers once per turn when files changed without a recognized verification command. |
@@ -86,9 +88,10 @@ config and the corresponding tests.
 - `client.js` must call `window.__ModuleLoader__.load` with id
   `dsh-efm-integration`, require only platform modules such as `react`, use
   `ctx.slots.inject(...)` before registering slots, and never import Node APIs.
-  It hosts two sidebar panels (archived-session cleanup and language servers)
-  under one exported module name, `dsh-efm-integration-archive-cleaner`, which is
-  asserted by tests; renaming it means updating those tests and this file.
+  It hosts three sidebar panels (archived-session cleanup, language servers,
+  and the custom system prompt) under one exported module name,
+  `dsh-efm-integration-archive-cleaner`, which is asserted by tests; renaming it
+  means updating those tests and this file.
 
 ## Host/client safety boundaries
 
@@ -111,6 +114,20 @@ config and the corresponding tests.
   per assembly and drops every other section when one is present, including the
   harness identity and other plugins' guidance; keep the replacement
   `interpolate: false` so user text cannot break assembly.
+- The sidebar replacement is a `system-prompt/assemble` waterfall substitution,
+  not a second complete section: the pinned DSH rejects duplicate section names
+  and multiple complete sections. Register the listener with `prepend: true`,
+  call `next()` first, and replace `sections` afterwards so other listeners
+  cannot reintroduce guidance;
+  tools stay provider-owned, so pure mode denies them with
+  `agent.ctx.tools.restrict({ allow: [] })` on `agent/created` and lifts that
+  restriction on `agent/disposed` or when the mode is cleared.
+- The system-prompt route requires an **owner** principal, a same-origin POST,
+  and `x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE`. It stores at most
+  128 KiB under `$DSH_HOME/plugins/dsh-efm-integration/system-prompt.json` with
+  an atomic rename, and deployment `prompt`/`promptFile` config wins and makes
+  the route read-only. Changing the route, header, panel id, storage format, or
+  response fields requires updating `client.js` and its tests together.
 - The LSP route requires an **owner** principal (not merely an authenticated
   peer), same-origin POSTs, and
   `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`. It never mutates files, and

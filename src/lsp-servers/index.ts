@@ -149,7 +149,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     restartHint: RESTART_HINT,
     presets: LSP_PRESETS.map(preset => {
       const entry = servers.find(server => server.preset === preset.id)
-      const launch = resolvePresetLaunch(preset, probe)
+      const override = config.launchOverrides?.[preset.id]
+      const launch = override === undefined
+        ? resolvePresetLaunch(preset, probe)
+        : { command: override.command, args: override.args ?? [], source: 'plugin config override' }
       return {
         id: preset.id,
         label: preset.label,

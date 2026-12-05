@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { pureModeOf } from '../prompt/pure-mode.js'
 
 export const name = 'dsh-efm-integration-verification'
 export const inject = ['agents']
@@ -99,6 +100,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 
   ctx.on('agent/turn-stopping', ({ agent, turn }) => {
+    if (pureModeOf(ctx)?.enabled === true) return
     const state = states.get(agent)
     if (state === undefined || state.turn !== turn) return
     if (state.mutations === 0 || state.verificationPassed || state.reminders >= maxReminders) return

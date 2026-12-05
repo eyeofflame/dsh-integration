@@ -1,24 +1,44 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import * as IntegrationPrompt from '../src/prompt/index.js'
+import type { PureMode } from '../src/prompt/pure-mode.js'
+import { writeStored } from '../src/prompt/store.js'
+
+function pureMode(ctx: Context): PureMode {
+  const state = ctx.get('dshEfmPureMode', false) as PureMode | undefined
+  if (state === undefined) throw new Error('pure mode service is not mounted')
+  return state
+}
 
 let context: Context | undefined
+let previousHome: string | undefined
 const tempDirs: string[] = []
+
+beforeEach(async () => {
+  previousHome = process.env.DSH_HOME
+  const home = await mkdtemp(join(tmpdir(), 'dsh-prompt-home-'))
+  tempDirs.push(home)
+  process.env.DSH_HOME = home
+})
 
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
+  if (previousHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = previousHome
   await Promise.all(tempDirs.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
 })
 
 async function mount(config?: IntegrationPrompt.Config): Promise<Context> {
   context = new Context()
+  context.provide('webServer', { register: () => () => {} })
+  context.provide('connection', { admit: () => ({ peer: { principal: { kind: 'owner' } } }) })
   await context.plugin(SessionProjectionRegistry)
   await context.plugin(SystemPrompt, { includeHarnessIdentity: true })
   await context.plugin(IntegrationPrompt, config)
@@ -72,6 +92,51 @@ describe('integration prompt', () => {
     expect(text.startsWith('# Custom prompt')).toBe(true)
     expect(text).toContain('Follow the house style.')
     expect(text).not.toContain('Act first')
+  })
+
+  it('uses a saved prompt at load time and drops every other section', async () => {
+    await writeStored('Only this sentence reaches the model.')
+    const ctx = await mount()
+    ctx.systemPrompt.context({ name: 'test:runtime', order: 100, text: 'RUNTIME SNAPSHOT' })
+
+    expect(pureMode(ctx).enabled).toBe(true)
+    ctx.systemPrompt.section({ name: 'test:other', order: 10, text: 'OTHER SECTION TEXT' })
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('Only this sentence reaches the model.')
+    expect((await ctx.systemPrompt.assemble()).contexts).toHaveLength(0)
+  })
+
+  it('lets deployment configuration lock out the saved prompt', async () => {
+    await writeStored('Sidebar text that must be ignored.')
+    const ctx = await mount({ prompt: 'Configured text wins.' })
+
+    expect(pureMode(ctx).enabled).toBe(false)
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('Configured text wins.')
+  })
+
+  it('switches the rendered prompt and runtime context with the pure-mode state', async () => {
+    const ctx = await mount()
+    ctx.systemPrompt.context({ name: 'test:runtime', order: 100, text: 'RUNTIME SNAPSHOT' })
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('Act first')
+
+    pureMode(ctx).set(true, 'Chat only.')
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe('Chat only.')
+    expect((await ctx.systemPrompt.assemble()).contexts).toHaveLength(0)
+
+    pureMode(ctx).set(false)
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('Act first')
+    expect((await ctx.systemPrompt.assemble()).contexts.map(entry => entry.name)).toContain('test:runtime')
+  })
+
+  it('ignores an unreadable saved prompt and keeps the default contract', async () => {
+    const home = process.env.DSH_HOME
+    if (home === undefined) throw new Error('missing temporary home')
+    const file = join(home, 'plugins', 'dsh-efm-integration', 'system-prompt.json')
+    await mkdir(join(home, 'plugins', 'dsh-efm-integration'), { recursive: true })
+    await writeFile(file, '{ not json', 'utf8')
+
+    const ctx = await mount()
+    expect(pureMode(ctx).enabled).toBe(false)
+    expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('Act first')
   })
 
   it('rejects ambiguous, empty, and unreadable replacements at load time', async () => {

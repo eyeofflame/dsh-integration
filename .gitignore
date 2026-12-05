@@ -14,6 +14,8 @@ node_modules/
 # Local test and packaging artifacts
 .test-tmp/
 .pack/
+.dsh_src/
+.dsh-test-home/
 
 # Editor and IDE state
 .vscode/

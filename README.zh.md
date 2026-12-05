@@ -87,6 +87,28 @@ profile 中应包含 `dsh-efm-integration-client-anchor` 行，以及 `cordis.pa
 同时设置两个键、`prompt` 为空、`promptFile` 不存在或文件为空，都会在插件加载时失败。来自其他插件的
 小节（技能、MCP 说明、LSP 指引等）同样会被丢弃，因此替换后的提示词需要自行承担模型仍需的指引。
 
+### 自定义提示词侧边栏与纯净模式
+
+**系统提示词** 侧边栏页面可以在运行时保存替换文本。它写入
+`$DSH_HOME/plugins/dsh-efm-integration/system-prompt.json`，从下一个模型步骤开始生效，无需重启
+DSH。**恢复默认**会删除该文件并恢复本包的执行契约。文本上限为 128 KiB（UTF-8）。
+
+保存提示词后进入**纯净模式**：
+
+- 该文本成为唯一发送给模型的 system prompt；harness 身份、技能路由、MCP 说明、工具指引以及其他
+  插件的小节全部不发送。
+- `skill-router` 与 `verification` 停止注入 user 角色消息。
+- 可选的运行时上下文快照（例如当前目录）被关闭。
+- 所有 agent 的全局工具都被拒绝，因此模型既看不到工具 schema，也无法执行工具。
+
+配置优先：如果插件行设置了 `prompt`/`promptFile`，页面只读，配置替换保持原有语义（工具和运行时
+上下文仍然存在）。管理路由要求 owner 身份、同源请求，以及
+`x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE` 请求头。
+
+纯净模式有三点限制：DSH 会把提示词变更记录为 Session 里的 `system/message` 事件；直接在 agent
+自身作用域注册的工具不受全局拒绝影响，因此无法保证绝对零工具；已进行中的步骤可能已经解析过工具集。
+不要在保存的文本里写入密钥——它是模型可见内容且会进入日志。
+
 ## 技能路由
 
 DSH 自带的技能目录只暴露技能的 `name` 与 `description`。本包额外注入了包含

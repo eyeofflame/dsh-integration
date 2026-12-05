@@ -10,6 +10,9 @@ window.__ModuleLoader__.load({
     const LSP_PANEL_ID = 'dsh-efm-integration-lsp-servers'
     const LSP_ENDPOINT = '/plugins/dsh-efm-integration/lsp-servers'
     const LSP_CONFIRM_VALUE = 'LSP_SERVER_CHANGE'
+    const SYSTEM_PROMPT_PANEL_ID = 'dsh-efm-integration-system-prompt'
+    const SYSTEM_PROMPT_ENDPOINT = '/plugins/dsh-efm-integration/system-prompt'
+    const SYSTEM_PROMPT_CONFIRM_VALUE = 'SYSTEM_PROMPT_CHANGE'
 
     // The host renders `main` panels inside a flex column with `overflow: hidden`
     // (ui-layout AppFrame: .centerCol / .mainPanel), so a page must fill the
@@ -305,6 +308,115 @@ window.__ModuleLoader__.load({
       ))
     }
 
+    function SystemPromptPage() {
+      const initial = { loading: true, source: 'default', text: '', length: 0, pureMode: false, lockedByConfig: false, maxPromptBytes: 0, error: '' }
+      const [state, setState] = useState(initial)
+      const [draft, setDraft] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      const apply = (payload) => {
+        setState({
+          loading: false,
+          source: payload.source || 'default',
+          text: payload.text || '',
+          length: payload.length || 0,
+          pureMode: payload.pureMode === true,
+          lockedByConfig: payload.lockedByConfig === true,
+          maxPromptBytes: payload.maxPromptBytes || 0,
+          error: '',
+        })
+        if (payload.source !== 'default') setDraft(payload.text || '')
+      }
+
+      useEffect(() => {
+        const controller = new AbortController()
+        fetch(SYSTEM_PROMPT_ENDPOINT, { signal: controller.signal, headers: { accept: 'application/json' } })
+          .then(async response => {
+            const body = await response.json()
+            if (!response.ok) throw new Error(body.error || '无法读取系统提示词')
+            apply(body)
+          })
+          .catch(error => {
+            if (controller.signal.aborted) return
+            setState(current => ({ ...current, loading: false, error: String(error.message || error) }))
+          })
+        return () => controller.abort()
+      }, [])
+
+      const post = async (body, confirmText) => {
+        if (confirmText && !window.confirm(confirmText)) return
+        setBusy(true)
+        setState(current => ({ ...current, error: '' }))
+        try {
+          const response = await fetch(SYSTEM_PROMPT_ENDPOINT, {
+            method: 'POST',
+            headers: {
+              accept: 'application/json',
+              'content-type': 'application/json',
+              'x-dsh-efm-integration-confirm': SYSTEM_PROMPT_CONFIRM_VALUE,
+            },
+            body: JSON.stringify(body),
+          })
+          const payload = await response.json()
+          if (!response.ok) throw new Error(payload.error || '系统提示词操作失败')
+          apply(payload)
+        } catch (error) {
+          setState(current => ({ ...current, error: String(error.message || error) }))
+        }
+        setBusy(false)
+      }
+
+      const sourceLabel = { config: '由 cordis.patch.yml 配置', custom: '自定义（纯净模式）', default: '默认执行契约' }[state.source] || state.source
+
+      return React.createElement('main', { style: pageStyle }, React.createElement('section', { style: cardStyle },
+      React.createElement('h1', { style: { margin: '0 0 12px', fontSize: '24px' } }, '系统提示词'),
+      React.createElement('p', { style: { color: '#aaa', lineHeight: 1.7 } },
+        '填入一段提示词并保存后，模型只会收到这段文字：技能路由、MCP/工具说明、运行时上下文快照都会被去掉，工具调用也会被关闭。点击“恢复默认”可回到当前执行契约。'),
+      state.loading && React.createElement('p', null, '正在读取配置…'),
+      !state.loading && React.createElement('p', { style: { fontSize: '15px' } }, `当前来源：${sourceLabel}；长度：${state.length} 字节；纯净模式：${state.pureMode ? '开启' : '关闭'}`),
+      state.lockedByConfig && React.createElement('div', { style: noticeStyle },
+        'cordis.patch.yml 已配置 prompt/promptFile，配置优先；此页面只读。'),
+      state.error && React.createElement('pre', {
+        style: { color: '#ff8989', whiteSpace: 'pre-wrap', background: '#f003', padding: '12px', borderRadius: '10px' },
+      }, state.error),
+      React.createElement('label', { style: { display: 'block', marginTop: '16px' } },
+        React.createElement('span', { style: { fontSize: '13px', color: '#999' } },
+          `自定义提示词（UTF-8，最多 ${state.maxPromptBytes || '—'} 字节，请勿写入密钥）`),
+        React.createElement('textarea', {
+          value: draft,
+          onChange: event => setDraft(event.target.value),
+          disabled: busy || state.lockedByConfig,
+          rows: 16,
+          spellCheck: false,
+          style: {
+            width: '100%', boxSizing: 'border-box', marginTop: '8px', padding: '12px',
+            borderRadius: '10px', border: '1px solid #555', background: '#0003',
+            color: 'inherit', fontFamily: 'monospace', fontSize: '13px', lineHeight: 1.5,
+            resize: 'vertical',
+          },
+        })),
+      React.createElement('div', { style: { display: 'flex', gap: '12px', marginTop: '16px', flexWrap: 'wrap' } },
+        React.createElement('button', {
+          type: 'button',
+          disabled: busy || state.lockedByConfig || draft.trim().length === 0,
+          onClick: () => post({ action: 'save', text: draft }),
+          style: {
+            appearance: 'none', border: 0, borderRadius: '8px', padding: '10px 16px', cursor: 'pointer',
+            background: '#1f6f43', color: 'white', fontWeight: 600,
+          },
+        }, busy ? '正在保存…' : '保存并启用纯净模式'),
+        React.createElement('button', {
+          type: 'button',
+          disabled: busy || state.lockedByConfig || state.source === 'default',
+          onClick: () => post({ action: 'clear' }, '恢复默认执行契约并重新启用工具？'),
+          style: {
+            appearance: 'none', border: '1px solid #5557', borderRadius: '8px', padding: '10px 16px',
+            cursor: 'pointer', background: 'transparent', color: 'inherit',
+          },
+        }, '恢复默认')),
+      ))
+    }
+
     function TrashIcon({ size = 16 }) {
       return React.createElement('svg', {
         width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
@@ -321,6 +433,15 @@ window.__ModuleLoader__.load({
         'aria-hidden': 'true',
       },
       React.createElement('path', { d: 'M9 7l-5 5 5 5M15 7l5 5-5 5' }))
+    }
+
+    function DocumentIcon({ size = 16 }) {
+      return React.createElement('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+      React.createElement('path', { d: 'M7 3h7l5 5v13H7zM14 3v5h5M10 12h6M10 16h6' }))
     }
 
     function apply(ctx) {
@@ -344,6 +465,16 @@ window.__ModuleLoader__.load({
         order: 21,
         label: '语言服务器',
       }, CodeIcon))
+      ctx.slots.inject('main', () => ctx.slots.register({
+        name: 'main',
+        key: SYSTEM_PROMPT_PANEL_ID,
+      }, SystemPromptPage))
+      ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+        name: 'sidebar.panellist',
+        id: SYSTEM_PROMPT_PANEL_ID,
+        order: 22,
+        label: '系统提示词',
+      }, DocumentIcon))
     }
 
     module.exports = {

@@ -1,9 +1,16 @@
 import { readFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-connection'
+import type {} from '@deepseek-ai/dsh-host-webserver'
+
+import { MAX_BODY_BYTES, messageOf, readJson, sameOrigin, writeJson, writeText } from './http.js'
+import { createPureMode, type PureMode } from './pure-mode.js'
+import { clearStored, MAX_PROMPT_BYTES, readStored, validatePromptText, writeStored } from './store.js'
 
 export const name = 'dsh-efm-integration-prompt'
-export const inject = ['systemPrompt']
+export const inject = ['systemPrompt', 'webServer', 'connection']
 
 export interface Config {
   /**
@@ -17,6 +24,10 @@ export interface Config {
    */
   promptFile?: string
 }
+
+const ROUTE = '/plugins/dsh-efm-integration/system-prompt'
+const CONFIRM_HEADER = 'x-dsh-efm-integration-confirm'
+const CONFIRM_VALUE = 'SYSTEM_PROMPT_CHANGE'
 
 const CONTRACT = `
 # Coding-agent execution contract
@@ -50,34 +61,158 @@ const CONTRACT = `
 
 /**
  * Add the coding-agent execution contract to the system prompt, or replace the
- * whole system prompt when `prompt` or `promptFile` is configured.
- *
- * A replacement registers a `complete: true` section, which DSH restores as the
- * sole prompt section after assembly: every other section, including the
- * harness identity opener, is dropped. Tool schemas and runtime context (the
- * current-directory snapshot and similar user-role context) are resolved by the
- * same assembly and are not part of the replaced text. The replacement is not
- * interpolated, so `{{…}}` in it stays literal and cannot break assembly.
- * @param ctx - plugin context carrying the system-prompt registry.
+ * whole system prompt when `prompt` or `promptFile` is configured. A sidebar
+ * saved prompt has the same replacement effect at runtime: the assembly
+ * waterfall substitutes it on every step, suppresses optional runtime context,
+ * and denies global tools for every agent. Deployment configuration wins over
+ * the sidebar, which then becomes read-only.
+ * @param ctx - plugin context carrying the prompt, web server, and connection seams.
  * @param config - optional complete replacement; invalid input fails at load.
  */
 export async function apply(ctx: Context, config: Config = {}): Promise<void> {
-  const replacement = await resolveReplacement(config)
-  if (replacement === undefined) {
+  const configured = await resolveReplacement(config)
+  const lockedByConfig = configured !== undefined
+  let savedText = ''
+  if (!lockedByConfig) {
+    try {
+      savedText = (await readStored())?.text ?? ''
+    } catch (error: unknown) {
+      ctx.logger.warn(`system-prompt: ignoring unreadable saved prompt: ${messageOf(error)}`)
+    }
+  }
+  const pure: PureMode = createPureMode(ctx, lockedByConfig
+    ? undefined
+    : { enabled: savedText.length > 0, text: savedText })
+
+  if (configured !== undefined) {
+    ctx.systemPrompt.section({
+      name: 'dsh-efm-integration:complete',
+      order: 0,
+      text: configured,
+      interpolate: false,
+      complete: true,
+    })
+  } else {
     ctx.systemPrompt.section({
       name: 'dsh-efm-integration:contract',
       order: 900,
       text: CONTRACT,
     })
-    return
   }
-  ctx.systemPrompt.section({
-    name: 'dsh-efm-integration:complete',
-    order: 0,
-    text: replacement,
-    interpolate: false,
-    complete: true,
-  })
+
+  if (!lockedByConfig) {
+    ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
+      const result = await next()
+      if (!pure.enabled) return result
+      return {
+        ...result,
+        sections: [{
+          name: 'dsh-efm-integration:system-prompt',
+          text: pure.text,
+          interpolate: false,
+        }],
+      }
+    }, { prepend: true })
+  }
+
+  const snapshot = () => {
+    const source = lockedByConfig ? 'config' : pure.enabled ? 'custom' : 'default'
+    const text = lockedByConfig ? configured ?? '' : pure.enabled ? pure.text : CONTRACT
+    return {
+      source,
+      lockedByConfig,
+      text,
+      length: Buffer.byteLength(text, 'utf8'),
+      pureMode: pure.enabled,
+      maxPromptBytes: MAX_PROMPT_BYTES,
+    }
+  }
+
+  let queue: Promise<unknown> = Promise.resolve()
+  const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task, task)
+    queue = run.catch(() => {})
+    return run
+  }
+
+  const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const admission = ctx.connection.admit(req)
+    if ('rejection' in admission) {
+      writeText(res, admission.rejection, admission.rejection === 401 ? 'unauthorized' : 'forbidden')
+      return
+    }
+    if (admission.peer.principal.kind !== 'owner') {
+      writeText(res, 403, 'owner access required')
+      return
+    }
+    if (req.method === 'GET') {
+      writeJson(res, 200, snapshot())
+      return
+    }
+    if (req.method !== 'POST') {
+      res.setHeader('allow', 'GET, POST')
+      writeJson(res, 405, { error: 'method not allowed' })
+      return
+    }
+    if (!sameOrigin(req)) {
+      writeJson(res, 403, { error: 'cross-origin request refused' })
+      return
+    }
+    if (lockedByConfig) {
+      writeJson(res, 403, { error: 'prompt is locked by cordis.patch.yml' })
+      return
+    }
+    if (req.headers[CONFIRM_HEADER] !== CONFIRM_VALUE) {
+      writeJson(res, 400, { error: 'explicit system prompt change confirmation required' })
+      return
+    }
+    const body = await readJson(req)
+    if (body === undefined) {
+      writeJson(res, 400, { error: `request body must be JSON of at most ${MAX_BODY_BYTES} bytes` })
+      return
+    }
+
+    const action = body['action']
+    if (action === 'save') {
+      let text: string
+      try {
+        text = validatePromptText(body['text'])
+      } catch (error: unknown) {
+        writeJson(res, 400, { error: messageOf(error) })
+        return
+      }
+      try {
+        await writeStored(text)
+        pure.set(true, text)
+      } catch (error: unknown) {
+        writeJson(res, 500, { error: messageOf(error) })
+        return
+      }
+      writeJson(res, 200, snapshot())
+      return
+    }
+    if (action === 'clear') {
+      try {
+        await clearStored()
+        pure.set(false)
+      } catch (error: unknown) {
+        writeJson(res, 500, { error: messageOf(error) })
+        return
+      }
+      writeJson(res, 200, snapshot())
+      return
+    }
+    writeJson(res, 400, { error: 'action must be "save" or "clear"' })
+  }
+
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'exact',
+      path: ROUTE,
+      handler: (req: IncomingMessage, res: ServerResponse) => exclusive(() => handler(req, res)),
+    }),
+    'dsh-efm-integration: system prompt management route',
+  )
 }
 
 /** Validate the optional replacement and load it from disk when a file is named. */
@@ -108,8 +243,4 @@ async function resolveReplacement(config: Config): Promise<string | undefined> {
     throw new Error(`prompt: promptFile "${file}" is empty`)
   }
   return content
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

@@ -97,6 +97,37 @@ fails at plugin load time. Sections from other plugins (skills, MCP
 instructions, LSP guidance) are dropped as well, so a replacement prompt is
 responsible for any guidance the model still needs.
 
+### Custom prompt sidebar and pure mode
+
+The **系统提示词** sidebar page saves a replacement prompt at runtime. It is
+stored under `$DSH_HOME/plugins/dsh-efm-integration/system-prompt.json` and
+takes effect from the next model step without restarting DSH. **恢复默认**
+deletes the saved file and restores the bundled contract. Text is limited to
+128 KiB (UTF-8).
+
+A saved prompt activates **pure mode**:
+
+- The saved text becomes the only system prompt. Harness identity, skill
+  routing, MCP instructions, tool guidance, and other plugins' sections are not
+  sent.
+- `skill-router` and `verification` stop injecting user-role messages.
+- Optional runtime-context snapshots (for example the current directory) are
+  suppressed.
+- Global tools are denied for every agent, so the model receives no tool
+  schemas and cannot execute tools.
+
+Deployment configuration wins: if `prompt`/`promptFile` is set on the plugin
+row, the page is read-only and the configured replacement keeps its original
+semantics (tools and runtime context remain). The management route requires an
+owner principal, a same-origin request, and the header
+`x-dsh-efm-integration-confirm: SYSTEM_PROMPT_CHANGE`.
+
+Pure mode has three limits: DSH records prompt changes as `system/message`
+events in the Session; tools registered directly in an agent's own scope are
+not affected by the global denial, so absolute zero tools cannot be guaranteed;
+and a step already in progress may have resolved its tool set. Do not put
+secrets in the saved text — it is model-visible and logged.
+
 ## Skill routing
 
 The stock DSH catalog exposes a skill's `name` and `description`. This bundle adds

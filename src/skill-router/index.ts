@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import { pureModeOf } from '../prompt/pure-mode.js'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -61,7 +62,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     next,
   ): Promise<PreStepDecision> => {
     const decision = await next()
-    if (decision.kind === 'reject') return decision
+    if (decision.kind === 'reject' || pureModeOf(ctx)?.enabled === true) return decision
 
     const cwd = await ctx.workingDirectory.ensure(agent, signal)
     const snapshot = await ctx.skills.snapshot({ cwd, signal, scope: agent })

@@ -71,6 +71,14 @@ describe('client module anchor', () => {
     expect(client).toContain('DELETE_ALL_ARCHIVED')
   })
 
+  it('ships the custom system-prompt sidebar page and its confirmation contract', async () => {
+    const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+    expect(client).toContain('dsh-efm-integration-system-prompt')
+    expect(client).toContain('/plugins/dsh-efm-integration/system-prompt')
+    expect(client).toContain('SYSTEM_PROMPT_CHANGE')
+    expect(client).toContain('系统提示词')
+  })
+
   it('describes the product without the retired Codex branding', async () => {
     const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
     const readmeZh = await readFile(new URL('../README.zh.md', import.meta.url), 'utf8')
