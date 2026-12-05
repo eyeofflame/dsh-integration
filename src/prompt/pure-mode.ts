@@ -95,7 +95,11 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
   const byScope = new Map<object, Agent>()
   const restrictions = new Map<Agent, () => void>()
   const contextSuppressors = new Map<Agent, () => void>()
+  const contextShadows = new Map<Agent, () => void>()
   let globalSuppressor: (() => void) | undefined
+
+  /** The working-directory context this plugin blanks for pure-mode agents. */
+  const WORKING_DIRECTORY_CONTEXT = 'working-directory:current'
 
   const restrict = (agent: Agent): void => {
     if (restrictions.has(agent)) return
@@ -117,6 +121,39 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
     const dispose = contextSuppressors.get(agent)
     if (dispose === undefined) return
     contextSuppressors.delete(agent)
+    dispose()
+  }
+
+  /**
+   * Shadow the required `working-directory:current` context with an empty
+   * scoped provider. Suppression alone cannot remove it: it is registered as
+   * required, and `refreshContext()` restores missing required entries at
+   * request admission. The scoped shadow makes admission resolve the name to
+   * empty text instead; the assembly waterfall blanks whatever the
+   * working-directory listener re-added. Empty sections are dropped when the
+   * snapshot renders, so no runtime-context message reaches the model.
+   */
+  const installContextShadow = (agent: Agent): void => {
+    if (contextShadows.has(agent)) return
+    try {
+      const prompt = agent.ctx.systemPrompt
+      contextShadows.set(agent, prompt.context({
+        name: WORKING_DIRECTORY_CONTEXT,
+        order: prompt.getContextOrder('WORKING_DIRECTORY'),
+        required: true,
+        interpolate: false,
+        text: () => '',
+      }))
+    } catch (error: unknown) {
+      contextShadows.delete(agent)
+      ctx.logger.warn(`system-prompt: could not blank the working-directory context: ${messageOf(error)}`)
+    }
+  }
+
+  const releaseContextShadow = (agent: Agent): void => {
+    const dispose = contextShadows.get(agent)
+    if (dispose === undefined) return
+    contextShadows.delete(agent)
     dispose()
   }
 
@@ -179,9 +216,11 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
           ctx.logger.warn(`system-prompt: could not suppress runtime context: ${messageOf(error)}`)
         }
       }
+      installContextShadow(agent)
     } else {
       release(agent)
       releaseContext(agent)
+      releaseContextShadow(agent)
     }
   }
 
@@ -196,6 +235,7 @@ export function createPureMode(ctx: Context, initial?: InitialPureMode): PureMod
   ctx.on('agent/disposed', ({ agent }) => {
     release(agent)
     releaseContext(agent)
+    releaseContextShadow(agent)
     agents.delete(agent)
     byScope.delete(agent)
   })

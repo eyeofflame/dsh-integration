@@ -80,6 +80,8 @@ describe('pure system prompt mode', () => {
 
     expect(requestText(adapter, 0)).toContain('You are a chat companion. No tools are available.')
     expect(requestText(adapter, 0)).not.toContain('Coding-agent execution contract')
+    expect(requestText(adapter, 0)).not.toContain('Current working directory:')
+    expect(requestText(adapter, 0)).not.toContain('The following information describes your current session')
     expect(adapter.requests[0]?.tools ?? []).toHaveLength(0)
   })
 
@@ -129,8 +131,11 @@ describe('pure system prompt mode', () => {
     await harness.runPrompt(standard, 'hello')
 
     expect(requestText(adapter, 0)).toContain('Minimal chat only.')
+    expect(requestText(adapter, 0)).not.toContain('Current working directory:')
+    expect(requestText(adapter, 0)).not.toContain('The following information describes your current session')
     expect(adapter.requests[0]?.tools ?? []).toHaveLength(0)
     expect(requestText(adapter, 1)).toContain('Coding-agent execution contract')
+    expect(requestText(adapter, 1)).toContain('Current working directory:')
     expect((adapter.requests[1]?.tools ?? []).length).toBeGreaterThan(0)
   })
 
@@ -154,8 +159,13 @@ describe('pure system prompt mode', () => {
     await harness.runPrompt(standard, 'second')
 
     expect(requestText(adapter, 2)).toContain('Coding-agent execution contract')
+    expect(requestText(adapter, 2)).toContain('Current working directory:')
     expect((adapter.requests[2]?.tools ?? []).length).toBeGreaterThan(0)
     expect(requestText(adapter, 3)).toContain('For standard.')
     expect(adapter.requests[3]?.tools ?? []).toHaveLength(0)
+    // The turn commits the cleared reminder because the first turn retained a
+    // snapshot. That earlier committed snapshot stays in history by design —
+    // pure mode never rewrites already-committed events.
+    expect(requestText(adapter, 3)).toContain('Current runtime context: none')
   })
 })

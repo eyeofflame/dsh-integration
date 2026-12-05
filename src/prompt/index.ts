@@ -116,8 +116,13 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     ctx.on('system-prompt/assemble', async (assembly, context, next) => {
       const result = await next()
       if (!pure.appliesToScope(context.scope)) return result
+      // Pure mode sends no runtime context at all. The working-directory
+      // listener re-adds its required snapshot after `next()`, so blank the
+      // whole list here; the scoped empty shadow registered by pure mode keeps
+      // `refreshContext()` from restoring the real value at admission.
       return {
         ...result,
+        contexts: [],
         sections: [{
           name: 'dsh-efm-integration:system-prompt',
           text: pure.text,

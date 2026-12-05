@@ -122,9 +122,16 @@ config and the corresponding tests.
   A saved prompt has one target agent preset, or `null` for every preset. Match
   an assembly through `context.scope` (the Agent object) and
   `agentPresets.composedPreset(agent.ctx)`; use the optional registry service so
-  harnesses without presets keep the global fallback. Scoped runtime-context
-  suppression uses `agent.ctx.systemPrompt.suppressRuntimeContext()` for a
-  specific preset, and the global suppressor only for the all-presets target.
+  harnesses without presets keep the global fallback. Runtime context is
+  blanked, not merely suppressed: `working-directory:current` is a required
+  context and `refreshContext()` restores missing required entries at request
+  admission, so pure mode registers a scoped empty shadow of
+  `working-directory:current` on each matching agent and returns `contexts: []`
+  from the waterfall. Empty sections render to nothing; a session that already
+  retained a snapshot records one cleared reminder, and committed history is
+  never rewritten. Scoped runtime-context suppression additionally uses
+  `agent.ctx.systemPrompt.suppressRuntimeContext()` for a specific preset, and
+  the global suppressor only for the all-presets target.
   Tools stay provider-owned, so pure mode denies them with
   `agent.ctx.tools.restrict({ allow: [] })` on `agent/created` for matching
   agents and lifts the restriction on `agent/disposed`, target changes, or when

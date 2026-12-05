@@ -119,8 +119,11 @@ A saved prompt activates **pure mode** for its target:
   routing, MCP instructions, tool guidance, and other plugins' sections are not
   sent.
 - `skill-router` stops injecting user-role messages for those sessions.
-- Optional runtime-context snapshots (for example the current directory) are
-  suppressed for those sessions.
+- Runtime-context snapshots are stripped entirely — including the required
+  working-directory snapshot that plain suppression keeps. A session that
+  already retained a snapshot records one "runtime context: none" reminder when
+  pure mode starts applying; snapshots already committed to history are never
+  rewritten.
 - Tools are denied for agents using the target preset (or for every agent with
   the all-presets target), so the model receives no tool schemas and cannot
   execute tools.
