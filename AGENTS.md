@@ -66,6 +66,7 @@ git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
 | `command-guard` | Denies long foreground sleeps and filesystem-root scans. |
 | `bundled-skill` | Registers `skills/powershell-usage` as a runtime skill provider. |
 | `archive-cleaner` | Authenticated management route and core logic for permanent archived-session cleanup. |
+| `lsp-servers` | Owns `ctx.lsp`, the stdio providers, and the `lsp` tool; sidebar management of language servers. |
 
 Runtime thresholds and guard requirements are set in `cordis.patch.yml` (they
 override code defaults). When changing a limit or required skill, update that
@@ -87,8 +88,9 @@ config and the corresponding tests.
 - `client.js` must call `window.__ModuleLoader__.load` with id
   `dsh-efm-integration`, require only platform modules such as `react`, use
   `ctx.slots.inject(...)` before registering slots, and never import Node APIs.
-  Its exported module name is `dsh-efm-integration-archive-cleaner` (asserted by
-  tests).
+  It hosts two sidebar panels (archived-session cleanup and language servers)
+  under one exported module name, `dsh-efm-integration-archive-cleaner`, which is
+  asserted by tests; renaming it means updating those tests and this file.
 
 ## Host/client safety boundaries
 
@@ -106,6 +108,21 @@ config and the corresponding tests.
 - Prompt text, skill names/descriptions, denial reasons, injected
   `dsh_efm_integration_*` messages, and panel labels are user- or model-visible.
   Tests assert exact strings; update them deliberately with behavior changes.
+- The LSP route requires an **owner** principal (not merely an authenticated
+  peer), same-origin POSTs, and
+  `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`. It never mutates files, and
+  it must not accept a command line unless `allowCustomServers` is on; preset
+  entries can only reference a built-in preset id. A language server runs with the
+  mounted execution world's authority, so treat any relaxation of that gate as a
+  remote-code-execution change and review it as such.
+- `lsp-servers` owns the whole DSH LSP stack: it mounts `dsh-lsp`, one
+  `dsh-lsp-stdio` fiber per enabled server (provider id
+  `dsh-efm-integration-<name>`), and `dsh-tool-lsp` either lazily (only while a
+  provider is live) or always. Do not add `@deepseek-ai/dsh-lsp*` rows to
+  `cordis.patch.yml`; every row there must keep referencing this package.
+- Restarting pooled language-server processes is intentionally not implemented:
+  the page only tells the user to restart DSH. `dsh-lsp-stdio` owns the pool and
+  tears it down on disposal.
 - Do not persist new out-of-repo Session event types. DSH's persistence read path
   accepts only its static `KNOWN_SESSION_EVENT_TYPES`; an unknown type must carry
   `ignorable: true`, and `appendPluginRecord` is reserved for in-repo experimental
@@ -130,20 +147,28 @@ config and the corresponding tests.
   claimed messages the same way or it will silently drop operator input.
 - Endpoint tests use fake request/response objects or temp session directories;
   they do not start a real web server or language server.
+- `tests/lsp-servers-endpoint.test.ts` points `DSH_HOME` at a temp directory and
+  passes a hand-built context whose `plugin()` returns a disposable record, so no
+  language-server process is ever spawned. Keep that isolation: the real
+  `dsh-lsp-stdio` starts lazily on the first query, so a fake that resolves the
+  fiber is enough. Preset executable discovery is tested through the injected
+  `PresetProbe`, never against the machine's real `PATH`.
 - `tests/archive-client.test.ts` runs `client.js` in a Node `vm` with a stubbed
   `react`, so client changes must remain valid without a bundler.
-- `tests/client-anchor.test.ts` also reads `AGENTS.md` and `README.md`; both must
-  remain present and must not contain the retired third-party product name.
+- `tests/client-anchor.test.ts` also reads `AGENTS.md`, `README.md`, and
+  `README.zh.md`; all three must remain present and must not contain the retired
+  third-party product name.
 - `scripts/repair-reasoning-replay.mjs` repairs Sessions created by older releases;
   test it on a copied log before touching a real `$DSH_HOME`.
 
 ## Packaging and repository state
 
 - `package.json#files` controls the published tarball: `lib`, `cordis.patch.yml`,
-  `README.md`, `skills`, `scripts`, and `client.js`. Add any new runtime asset
-  there.
-- User-facing documentation lives in `README.md`; keep new usage and configuration
-  content there rather than recreating a `docs/` tree.
+  `README.md`, `README.zh.md`, `skills`, `scripts`, and `client.js`. Add any new
+  runtime asset there.
+- User-facing documentation lives in `README.md` with a Chinese mirror in
+  `README.zh.md`; keep both files in sync when either changes. Do not recreate a
+  `docs/` tree.
 - Before packaging changes, run `pnpm pack --pack-destination .pack` and inspect
   the tarball (for example `tar -tzf .pack/dsh-efm-integration-<version>.tgz`) to
   confirm it still contains `client.js`, `cordis.patch.yml`, `lib/`, `skills/`,

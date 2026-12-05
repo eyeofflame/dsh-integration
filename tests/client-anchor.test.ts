@@ -51,7 +51,7 @@ describe('client module anchor', () => {
     ) as Array<{ insert: PatchEntry[] }>
     const entries = patches.flatMap(patch => patch.insert)
 
-    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard']) {
+    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard', 'lsp-servers']) {
       expect(entries.some(entry => (
         entry.id === `dsh-efm-integration-${moduleName}`
         && entry.name === `dsh-efm-integration/${moduleName}`
@@ -73,9 +73,13 @@ describe('client module anchor', () => {
 
   it('describes the product without the retired Codex branding', async () => {
     const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8')
+    const readmeZh = await readFile(new URL('../README.zh.md', import.meta.url), 'utf8')
     const agentInstructions = await readFile(new URL('../AGENTS.md', import.meta.url), 'utf8')
 
     expect(readme).not.toMatch(/codex/i)
+    expect(readmeZh).not.toMatch(/codex/i)
     expect(agentInstructions).not.toMatch(/codex/i)
+    expect(readme).toContain('README.zh.md')
+    expect(readmeZh).toContain('README.md')
   })
 })

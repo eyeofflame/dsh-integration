@@ -1,5 +1,7 @@
 # dsh-efm-integration
 
+English | [简体中文](README.zh.md)
+
 `dsh-efm-integration` is a DeepSeek Harness (DSH) plugin bundle that adds coding
 discipline, skill routing, execution limits, and archived-session maintenance to
 the same underlying model. It does not replace the model, fork DSH, or modify the
@@ -18,6 +20,7 @@ upstream DeepSeek Harness checkout.
 | `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
 | `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
 | `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
+| `lsp-servers` | Owns the DSH LSP stack and adds a sidebar page to enable or disable language servers without restarting. |
 
 All host plugins are mounted by `cordis.patch.yml`. `client.js` provides the web
 sidebar pages. The bundle's `dsh.bundle.patch` and `dsh.client` fields tell DSH how
@@ -251,6 +254,86 @@ per-Session `session-*` directory convention. Workspace source files and shared
 attachments are preserved. After success the page reloads so the sidebar reflects
 the new Session catalog.
 
+## Language servers (LSP)
+
+DSH ships an LSP stack (`@deepseek-ai/dsh-lsp`, `@deepseek-ai/dsh-lsp-stdio`,
+`@deepseek-ai/dsh-tool-lsp`) but mounts none of it: a deployment must supply the
+servers and the configuration. This bundle owns that stack. The `lsp-servers`
+module mounts the `ctx.lsp` seam, one stdio provider per enabled server, and the
+model-facing `lsp` tool.
+
+The seam offers exactly four read-only operations — `goToDefinition`,
+`findReferences`, `goToImplementation`, and `hover`. DSH deliberately excludes
+diagnostics, symbol lists, rename, and formatting, so this bundle does not add
+them either. Use `verification` (or a compiler) for correctness checks.
+
+### Sidebar page
+
+The web sidebar includes **语言服务器**. It lists each built-in preset, whether its
+executable was found, and which launch line will be used, and lets you enable or
+disable any preset. Changes are written to
+`$DSH_HOME/plugins/dsh-efm-integration/lsp-servers.json` and take effect for
+subsequent queries without restarting DSH.
+
+| Preset | Extensions | Install |
+| --- | --- | --- |
+| `typescript` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` | `npm install -g typescript-language-server typescript` |
+| `python` | `.py .pyi` | `pip install pyright`, `npm install -g pyright`, or `pip install python-lsp-server` |
+| `cpp` | `.c .h .cpp .cc .cxx .hpp .hh .hxx` | put `clangd` on `PATH` |
+| `java` | `.java` | Eclipse JDT LS with `JDTLS_HOME` (and `JAVA_HOME`), or `jdtls` on `PATH` |
+| `rust` | `.rs` | `rustup component add rust-analyzer` |
+| `go` | `.go` | `go install golang.org/x/tools/gopls@latest` |
+
+No preset is enabled by default. Language-server processes are reclaimed when DSH
+exits; the page shows a restart hint instead of killing processes, because
+`dsh-lsp-stdio` owns the pooled servers and a hard kill would leave them running.
+
+### Configuration
+
+```yaml
+- id: dsh-efm-integration-lsp-servers
+  config:
+    # Presets to start enabled when the store has no entry for them yet.
+    presets: []
+    # `lazy` keeps the lsp tool out of the model's tool list until a provider is
+    # live; `always` mounts it permanently.
+    toolMount: lazy
+    # Refuse sidebar entries that name an arbitrary executable.
+    allowCustomServers: false
+    # Pin a launch line instead of probing PATH.
+    launchOverrides:
+      typescript:
+        command: node
+        args: ['C:/Users/you/AppData/Roaming/npm/node_modules/typescript-language-server/lib/cli.mjs', '--stdio']
+    tool:
+      maxLocations: 100
+      maxResultChars: 16000
+      timeoutMs: 60000
+```
+
+### Security boundary
+
+The management route requires DSH authentication, an **owner** principal (API
+tokens are refused), a same-origin request, and the header
+`x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`.
+
+A language server runs with the filesystem and process authority of the mounted
+execution world, so the page cannot supply command lines unless
+`allowCustomServers` is turned on in the plugin config. Even then, entries that
+name a shell or script host (`cmd`, `powershell`, `pwsh`, `sh`, `bash`, `wscript`,
+`mshta`, `rundll32`), contain shell metacharacters, or span multiple lines are
+refused. Preset entries can never carry a command: they reference a built-in
+preset id only.
+
+### Windows note
+
+The harness spawns without a shell, so an npm `.cmd` or `.ps1` shim cannot be
+launched directly, and PATH lookups only accept `.exe`/`.com` targets. Presets
+therefore read each installed package's own `package.json#bin` to find its
+JavaScript entry point and run it with the harness's Node binary, searching both
+every PATH directory and the sibling `lib/node_modules` of a `bin` directory.
+`launchOverrides` is the fallback when a server lives outside those locations.
+
 ## MCP tool loading
 
 DSH's MCP client supports deferred tool loading, but this bundle does not rewrite
@@ -296,7 +379,7 @@ tar -tzf .pack/dsh-efm-integration-<version>.tgz
 ```
 
 The package should contain `lib/`, `client.js`, `cordis.patch.yml`, `skills/`,
-`scripts/`, `README.md`, and `package.json`.
+`scripts/`, `README.md`, `README.zh.md`, and `package.json`.
 
 ## License
 
