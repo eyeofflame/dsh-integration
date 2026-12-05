@@ -1,6 +1,6 @@
 {
   "name": "dsh-efm-integration",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "A DSH plugin bundle with coding discipline, skill routing, verification, archived Session cleanup, and sidebar-managed language servers.",
   "type": "module",
   "license": "MIT",
