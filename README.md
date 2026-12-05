@@ -57,6 +57,35 @@ dsh --profile web --dump-config
 The profile should contain the `dsh-efm-integration-client-anchor` row and the
 other `dsh-efm-integration-*` plugin rows from `cordis.patch.yml`.
 
+## System prompt
+
+By default the `prompt` module appends one section — the coding-agent execution
+contract — to the system prompt DSH assembles. To send a complete system prompt
+of your own instead, set exactly one of `prompt` (inline text) or `promptFile`
+(a UTF-8 file path) on the plugin row:
+
+```yaml
+- id: dsh-efm-integration-prompt
+  name: 'dsh-efm-integration/prompt'
+  config:
+    promptFile: 'D:/prompts/system.md'
+```
+
+The configured text then **replaces every system-prompt section**: DSH's
+first-party guidance, the harness identity opener, and this bundle's execution
+contract are all dropped. Three things are deliberately unaffected:
+
+- **Tool schemas** are still assembled and sent, so the model keeps its tools.
+- **Runtime context** such as the current-directory snapshot is delivered as
+  user-role context and is not part of the replaced text.
+- **The text is not interpolated.** `{{…}}` stays literal, so a prompt that
+  documents template syntax cannot break assembly.
+
+Setting both keys, an empty `prompt`, a missing `promptFile`, or an empty file
+fails at plugin load time. Sections from other plugins (skills, MCP
+instructions, LSP guidance) are dropped as well, so a replacement prompt is
+responsible for any guidance the model still needs.
+
 ## Skill routing
 
 The stock DSH catalog exposes a skill's `name` and `description`. This bundle adds

@@ -57,7 +57,7 @@ git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
 
 | Subpath | Responsibility |
 | --- | --- |
-| `prompt` | Adds the coding-agent execution contract to the system prompt. |
+| `prompt` | Adds the coding-agent execution contract to the system prompt, or replaces the whole prompt when `prompt`/`promptFile` is configured. |
 | `skill-router` | Injects `whenToUse` routing hints and bodies of `always-load` or resident skills. |
 | `skill-guard` | Denies configured tools until their required skills are loaded. |
 | `verification` | Steers once per turn when files changed without a recognized verification command. |
@@ -106,6 +106,11 @@ config and the corresponding tests.
 - Prompt text, skill names/descriptions, denial reasons, injected
   `dsh_efm_integration_*` messages, and panel labels are user- or model-visible.
   Tests assert exact strings; update them deliberately with behavior changes.
+- The `prompt` module registers either the appended contract or one
+  `complete: true` section. DSH allows at most one effective complete section
+  per assembly and drops every other section when one is present, including the
+  harness identity and other plugins' guidance; keep the replacement
+  `interpolate: false` so user text cannot break assembly.
 - The LSP route requires an **owner** principal (not merely an authenticated
   peer), same-origin POSTs, and
   `x-dsh-efm-integration-confirm: LSP_SERVER_CHANGE`. It never mutates files, and

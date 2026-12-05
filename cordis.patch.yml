@@ -7,6 +7,11 @@
 
     - id: dsh-efm-integration-prompt
       name: 'dsh-efm-integration/prompt'
+      # By default the bundle appends its execution contract to DSH's prompt.
+      # To hand the model a complete system prompt of your own instead, set
+      # exactly one of `prompt` (inline text) or `promptFile` (UTF-8 file path):
+      # config:
+      #   promptFile: 'D:/prompts/system.md'
 
     - id: dsh-efm-integration-skill-router
       name: 'dsh-efm-integration/skill-router'

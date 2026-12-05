@@ -54,6 +54,29 @@ dsh --profile web --dump-config
 profile 中应包含 `dsh-efm-integration-client-anchor` 行，以及 `cordis.patch.yml` 里的
 其它 `dsh-efm-integration-*` 插件行。
 
+## 系统提示词
+
+默认情况下，`prompt` 模块会在 DSH 组装的 system prompt 之后追加一节——编码 agent 执行契约。如果想
+改为发送你自己的完整 system prompt，请在该插件行上设置 `prompt`（内联文本）或 `promptFile`
+（UTF-8 文件路径）中的**恰好一个**：
+
+```yaml
+- id: dsh-efm-integration-prompt
+  name: 'dsh-efm-integration/prompt'
+  config:
+    promptFile: 'D:/prompts/system.md'
+```
+
+配置后，这段文本会**替换掉所有 system prompt 小节**：DSH 的第一方指引、harness 身份开场白，以及
+本包的执行契约全部不再发送。以下三项刻意不受影响：
+
+- **工具 schema** 仍会正常组装并发送，模型依旧拥有工具。
+- **运行时上下文**（例如当前目录快照）以 user 角色上下文的形式投递，不属于被替换的文本。
+- **文本不做插值。** `{{…}}` 保持字面量，因此提示词里即使写了模板语法示例也不会导致组装失败。
+
+同时设置两个键、`prompt` 为空、`promptFile` 不存在或文件为空，都会在插件加载时失败。来自其他插件的
+小节（技能、MCP 说明、LSP 指引等）同样会被丢弃，因此替换后的提示词需要自行承担模型仍需的指引。
+
 ## 技能路由
 
 DSH 自带的技能目录只暴露技能的 `name` 与 `description`。本包额外注入了包含
