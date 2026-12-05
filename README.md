@@ -3,8 +3,8 @@
 English | [简体中文](README.zh.md)
 
 `dsh-efm-integration` is a DeepSeek Harness (DSH) plugin bundle that adds coding
-discipline, skill routing, execution limits, and archived-session maintenance to
-the same underlying model. It does not replace the model, fork DSH, or modify the
+discipline, skill routing, verification, and archived-session maintenance to the
+same underlying model. It does not replace the model, fork DSH, or modify the
 upstream DeepSeek Harness checkout.
 
 ## What it adds
@@ -15,8 +15,6 @@ upstream DeepSeek Harness checkout.
 | `skill-router` | Publishes `whenToUse` routing hints and injects `always-load` or resident skill bodies, deduplicating unchanged content. |
 | `skill-guard` | Denies configured tools until their required skills have been loaded. |
 | `verification` | Emits one corrective steer when a turn edits files without running a recognized verification command. |
-| `execution-budget` | Applies soft and hard step/time limits to one agent turn. |
-| `reasoning-budget` | Cancels a runaway reasoning stream and warns when accumulated reasoning is large. |
 | `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
 | `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
 | `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
@@ -132,81 +130,16 @@ and Gradle test. Override it for project-specific commands:
 
 The reminder is advisory and limited to one continuation per turn by default.
 
-## Execution budget
+## Legacy session repair
 
-`execution-budget` bounds one turn at step boundaries, so it never interrupts a
-running tool. The soft limit adds one convergence message; the last allowed step
-announces itself; the hard limit refuses the next step.
+Earlier releases shipped `execution-budget` and `reasoning-budget` modules; both
+were removed in 0.4.0. The reasoning module once wrote
+`dsh-efm-integration/reasoning-replay` events, and DSH refuses to load a Session
+whose event type is outside its static catalog unless the event carries
+`ignorable: true`.
 
-```yaml
-- id: dsh-efm-integration-execution-budget
-  config:
-    softStepLimit: 25
-    hardStepLimit: 50
-    softTurnMinutes: 10
-    hardTurnMinutes: 25
-```
-
-Set `softStepLimit` or `softTurnMinutes` to `0` to keep only the hard limit.
-`hardStepLimit` must be greater than `softStepLimit`, and `hardTurnMinutes` must
-be greater than `softTurnMinutes`, unless the soft value is `0`. Invalid values
-fail at plugin load time.
-
-DSH claims each step's inbox batch before `agent/pre-step` runs and never
-restores it on rejection, so a hard stop that would drop pending operator input
-instead admits exactly one final step. That step receives a "final step"
-instruction, the operator's message reaches the model, and the following step is
-refused. Input claimed by that refused step is put back into the inbox as
-next-step context, so it opens the next turn instead of disappearing. The turn
-then ends with reason `blocked`, so the user must send a new prompt to continue.
-
-Elapsed time comes from a monotonic clock, so system clock changes do not move
-the budget. The wall-clock limit is only evaluated at step boundaries: one long
-tool call can run past `hardTurnMinutes` and finishes before the next step is
-refused.
-
-## Reasoning budget
-
-`reasoning-budget` watches the assistant stream. If one model attempt emits more
-than `maxStepReasoningChars` of reasoning, that attempt is cancelled. If
-accumulated reasoning history exceeds `maxSessionReasoningChars`, the plugin adds
-one advisory per turn, repeating only after the total grows by one twentieth of
-the threshold.
-
-```yaml
-- id: dsh-efm-integration-reasoning-budget
-  config:
-    maxStepReasoningChars: 32000
-    maxSessionReasoningChars: 80000
-```
-
-Set either character limit to `0` to disable that check. The plugin never changes
-the selected model or reasoning effort.
-
-The limits count characters, not tokens, so a CJK session reaches them at a
-different token cost than an English one. The session advisory sums persisted
-`reasoning` blocks; a provider adapter that discards thinking may make the
-advisory unreliable.
-
-DSH exposes no per-attempt abort, so the per-attempt cap cancels the whole active
-turn with a `hook` cause: interrupted reasoning is persisted, partial tool calls
-are dropped rather than left without results, and queued work survives because
-the cancellation keeps the inbox. The cap also applies to subagent turns, which
-share this process; there is no per-agent exemption.
-
-The plugin does not rewrite historical reasoning. DSH's persistence read path only
-accepts event types in its static catalog; an out-of-repo event without
-`ignorable: true` makes the Session unloadable after restart. Earlier releases
-could write `dsh-efm-integration/reasoning-replay` events. Current releases no
-longer write them and reject the removed `historyReplay` / `historyKeepRecent`
-options at load time.
-
-### Repairing a Session from an earlier release
-
-If DSH reports that a Session contains
-`dsh-efm-integration/reasoning-replay` and the event is "not marked ignorable",
-the Session was written by an earlier release. Stop DSH, then run the repair
-utility against the affected Session file or the whole sessions directory:
+If DSH reports such an event as "not marked ignorable", stop DSH and repair the
+affected Session file or the whole sessions directory:
 
 ```powershell
 node scripts/repair-reasoning-replay.mjs "$env:USERPROFILE\.dsh\sessions" --dry-run

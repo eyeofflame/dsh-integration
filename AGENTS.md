@@ -61,8 +61,6 @@ git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
 | `skill-router` | Injects `whenToUse` routing hints and bodies of `always-load` or resident skills. |
 | `skill-guard` | Denies configured tools until their required skills are loaded. |
 | `verification` | Steers once per turn when files changed without a recognized verification command. |
-| `execution-budget` | Enforces soft/hard step and wall-clock limits per turn. |
-| `reasoning-budget` | Cancels oversized reasoning and warns when accumulated reasoning is large. |
 | `command-guard` | Denies long foreground sleeps and filesystem-root scans. |
 | `bundled-skill` | Registers `skills/powershell-usage` as a runtime skill provider. |
 | `archive-cleaner` | Authenticated management route and core logic for permanent archived-session cleanup. |
@@ -126,25 +124,14 @@ config and the corresponding tests.
 - Do not persist new out-of-repo Session event types. DSH's persistence read path
   accepts only its static `KNOWN_SESSION_EVENT_TYPES`; an unknown type must carry
   `ignorable: true`, and `appendPluginRecord` is reserved for in-repo experimental
-  packages. This is why `reasoning-budget` no longer writes a durable replay event
-  and rejects `historyReplay` / `historyKeepRecent` at load time.
+  packages. An earlier release of this bundle wrote such an event; the repair
+  utility and its docs exist only for those legacy Sessions.
 
 ## Testing patterns
 
 - `tests/support/harness.ts` mounts the real DSH agent loop with a scripted
   `MockAdapter`. Scripts are consumed in order and throw when exhausted. Dispose
   `ctx.fiber` in `afterEach`.
-- `execution-budget` measures elapsed time with the monotonic `performance.now()`.
-  Its wall-clock tests install `vi.useFakeTimers({ toFake: ['performance'] })` and
-  advance the clock from a registered tool, then restore real timers in
-  `afterEach`. Do not reintroduce `Date.now()` for elapsed time: a system clock
-  jump would move the budget and can reject a turn's first step.
-- A rejected `agent/pre-step` does not restore the inbox batch DSH already
-  claimed, so `execution-budget` admits one final step when claimed input is
-  pending and re-queues anything still claimed at the refused step through
-  `restoreClaimed()` (`agent.inbox.prepend('next-step', ...)`, newest first,
-  skipping ids that are pending again). Any future step-level gate must preserve
-  claimed messages the same way or it will silently drop operator input.
 - Endpoint tests use fake request/response objects or temp session directories;
   they do not start a real web server or language server.
 - `tests/lsp-servers-endpoint.test.ts` points `DSH_HOME` at a temp directory and

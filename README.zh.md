@@ -3,7 +3,7 @@
 [English](README.md) | 简体中文
 
 `dsh-efm-integration` 是一个 DeepSeek Harness（DSH）插件包，为同一个底层模型补上编码纪律、
-技能路由、执行上限以及归档会话维护能力。它不会替换模型、分叉 DSH，也不会修改上游的
+技能路由、验证以及归档会话维护能力。它不会替换模型、分叉 DSH，也不会修改上游的
 DeepSeek Harness 代码。
 
 ## 增加了什么
@@ -14,8 +14,6 @@ DeepSeek Harness 代码。
 | `skill-router` | 发布 `whenToUse` 路由提示，注入 `always-load` 或常驻技能正文，并对未变化的内容去重。 |
 | `skill-guard` | 在所需技能加载完成之前拒绝被配置的工具。 |
 | `verification` | 当一轮改动文件却没有执行可识别的验证命令时，发出一次纠正提示。 |
-| `execution-budget` | 对单个 agent 轮次施加软/硬步数与时间上限。 |
-| `reasoning-budget` | 取消失控的推理流，并在累计推理过大时给出告警。 |
 | `command-guard` | 在执行前拒绝长时间前台 sleep 与文件系统根目录扫描。 |
 | `bundled-skill` | 随包提供 `powershell-usage` 技能，无需复制到用户目录。 |
 | `archive-cleaner` | 增加一个可永久删除归档会话及其子会话的侧栏页面。 |
@@ -124,66 +122,14 @@ vitest、jest、Cargo test、Go test、.NET test、Maven test 与 Gradle test。
 
 该提醒只是建议，默认每轮最多触发一次续跑。
 
-## 执行预算
+## 修复旧版本写入的会话
 
-`execution-budget` 只在步边界上约束单轮，因此不会打断正在运行的工具。软上限追加一条收敛
-消息；最后一步会自我声明；硬上限拒绝下一步。
+更早的版本曾包含 `execution-budget` 与 `reasoning-budget` 两个模块，二者已在 0.4.0 中移除。
+其中推理模块曾写入 `dsh-efm-integration/reasoning-replay` 事件，而 DSH 只接受其静态事件
+目录中的类型；仓库外的事件若没有 `ignorable: true`，会让会话在重启后无法加载。
 
-```yaml
-- id: dsh-efm-integration-execution-budget
-  config:
-    softStepLimit: 25
-    hardStepLimit: 50
-    softTurnMinutes: 10
-    hardTurnMinutes: 25
-```
-
-把 `softStepLimit` 或 `softTurnMinutes` 设为 `0` 可以只保留硬上限。`hardStepLimit` 必须大于
-`softStepLimit`，`hardTurnMinutes` 必须大于 `softTurnMinutes`（软值为 `0` 时除外）。非法取值
-会在插件加载时直接失败。
-
-DSH 会在 `agent/pre-step` 之前取走该步的 inbox 批次，并且拒绝时不再归还，因此当硬停会丢弃
-待处理输入时，本模块改为放行**恰好一步**：该步收到"最后一步"指令，操作者的消息得以送达，
-随后一步被拒绝。被拒那一步已经取走的输入会被放回 inbox，作为下一轮的开头，而不是消失。
-之后轮次以 `blocked` 结束，用户需要重新发消息继续。
-
-耗时来自单调时钟，因此系统时间调整不会影响预算。时间上限同样只在步边界判定：一个很长的
-工具调用可以跑过 `hardTurnMinutes`，它结束后下一步才会被拒绝。
-
-## 推理预算
-
-`reasoning-budget` 监听 assistant 流。如果一次模型尝试产生超过 `maxStepReasoningChars` 的
-推理内容，该尝试会被取消。如果累计推理历史超过 `maxSessionReasoningChars`，插件每轮追加
-一条建议，且只有在总量再增长阈值的二十分之一时才会重复。
-
-```yaml
-- id: dsh-efm-integration-reasoning-budget
-  config:
-    maxStepReasoningChars: 32000
-    maxSessionReasoningChars: 80000
-```
-
-把任一字符上限设为 `0` 即可关闭对应检查。该插件从不改变所选模型或推理强度。
-
-上限统计的是字符而非 token，因此中文会话到达上限时的 token 成本与英文不同。会话级建议
-累加持久化的 `reasoning` 块；如果某个 provider 适配器会丢弃 thinking 内容，该建议会变得
-不可靠。
-
-DSH 没有"单次尝试级"的中止 API，所以该上限会以 `hook` 原因取消整个进行中的轮次：被中断的
-推理会以 interrupted 形式落盘，未完成的工具调用被丢弃而不是留下无结果调用，队列中的工作
-因为保留了 inbox 而存活。该上限同样作用于子 agent 轮次（它们共享此进程），目前没有按
-agent 豁免的机制。
-
-该插件不会改写历史推理内容。DSH 的持久化读取路径只接受其静态目录中的事件类型；仓库外的
-新事件类型若没有 `ignorable: true`，会让会话在重启后无法加载。早期版本可能写入过
-`dsh-efm-integration/reasoning-replay` 事件。当前版本不再写入，并在加载时拒绝已被移除的
-`historyReplay` / `historyKeepRecent` 选项。
-
-### 修复早期版本写入的会话
-
-如果 DSH 报告某个会话包含 `dsh-efm-integration/reasoning-replay` 且提示该事件"未被标记为
-可忽略"，说明该会话由早期版本写入。请先停止 DSH，然后针对受影响的会话文件或整个 sessions
-目录运行修复脚本：
+如果 DSH 报告该事件"未被标记为可忽略"，请先停止 DSH，然后针对受影响的会话文件或整个
+sessions 目录运行修复脚本：
 
 ```powershell
 node scripts/repair-reasoning-replay.mjs "$env:USERPROFILE\.dsh\sessions" --dry-run

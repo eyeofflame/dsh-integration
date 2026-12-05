@@ -24,20 +24,6 @@
     - id: dsh-efm-integration-verification
       name: 'dsh-efm-integration/verification'
 
-    - id: dsh-efm-integration-execution-budget
-      name: 'dsh-efm-integration/execution-budget'
-      config:
-        softStepLimit: 25
-        hardStepLimit: 50
-        softTurnMinutes: 10
-        hardTurnMinutes: 25
-
-    - id: dsh-efm-integration-reasoning-budget
-      name: 'dsh-efm-integration/reasoning-budget'
-      config:
-        maxStepReasoningChars: 32000
-        maxSessionReasoningChars: 80000
-
     - id: dsh-efm-integration-command-guard
       name: 'dsh-efm-integration/command-guard'
       config:

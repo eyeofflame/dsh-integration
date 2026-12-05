@@ -51,7 +51,7 @@ describe('client module anchor', () => {
     ) as Array<{ insert: PatchEntry[] }>
     const entries = patches.flatMap(patch => patch.insert)
 
-    for (const moduleName of ['execution-budget', 'reasoning-budget', 'command-guard', 'lsp-servers']) {
+    for (const moduleName of ['command-guard', 'lsp-servers']) {
       expect(entries.some(entry => (
         entry.id === `dsh-efm-integration-${moduleName}`
         && entry.name === `dsh-efm-integration/${moduleName}`

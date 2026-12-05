@@ -1,7 +1,7 @@
 {
   "name": "dsh-efm-integration",
-  "version": "0.3.0",
-  "description": "A DSH plugin bundle with coding discipline, skill routing, execution budgets, archived Session cleanup, and sidebar-managed language servers.",
+  "version": "0.4.0",
+  "description": "A DSH plugin bundle with coding discipline, skill routing, verification, archived Session cleanup, and sidebar-managed language servers.",
   "type": "module",
   "license": "MIT",
   "files": [
@@ -42,14 +42,6 @@
     "./skill-guard": {
       "types": "./lib/skill-guard/index.d.ts",
       "default": "./lib/skill-guard/index.js"
-    },
-    "./execution-budget": {
-      "types": "./lib/execution-budget/index.d.ts",
-      "default": "./lib/execution-budget/index.js"
-    },
-    "./reasoning-budget": {
-      "types": "./lib/reasoning-budget/index.d.ts",
-      "default": "./lib/reasoning-budget/index.js"
     },
     "./command-guard": {
       "types": "./lib/command-guard/index.d.ts",
