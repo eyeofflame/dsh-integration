@@ -69,6 +69,9 @@ describe('client bundle', () => {
     expect(archive?.options.label).toBe('清空全部存档会话')
     expect(source).toContain('/plugins/dsh-efm-integration/archived-sessions')
     expect(source).toContain('DELETE_ALL_ARCHIVED')
+    expect(source).toContain('FORCE_DELETE_ARCHIVED')
+    expect(source).toContain('强制删除全部存档会话')
+    expect(source).toContain('重启')
   })
 
   it('registers the language-server panel with its endpoint and confirmation contract', async () => {

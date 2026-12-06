@@ -4,6 +4,11 @@
 
     - id: dsh-efm-integration-archive-cleaner
       name: 'dsh-efm-integration/archive-cleaner'
+      config:
+        # Defaults to dshHomePath('sessions'); set an absolute path when the
+        # JSONL session backend uses a custom root.
+        # sessionsRoot: 'D:/dsh-home/sessions'
+        forceStopTimeoutMs: 5000
 
     - id: dsh-efm-integration-prompt
       name: 'dsh-efm-integration/prompt'

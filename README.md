@@ -16,7 +16,7 @@ upstream DeepSeek Harness checkout.
 | `skill-guard` | Denies configured tools until their required skills have been loaded. |
 | `command-guard` | Refuses long foreground sleeps and filesystem-root scans before execution. |
 | `bundled-skill` | Ships the `powershell-usage` skill and exposes it without a user-directory copy. |
-| `archive-cleaner` | Adds a sidebar page that permanently deletes archived Sessions and their descendants. |
+| `archive-cleaner` | Adds a sidebar page for safe or forced deletion of archived roots and their subagent descendants; live Sessions finish after a restart. |
 | `lsp-servers` | Owns the DSH LSP stack and adds a sidebar page to enable or disable language servers without restarting. |
 
 All host plugins are mounted by `cordis.patch.yml`. `client.js` provides the web
@@ -235,22 +235,47 @@ explicit `timeoutMs`, or a narrower path.
 
 ## Clear archived Sessions
 
-The web sidebar includes **清空全部存档会话**. It counts the archived root
-Sessions and all of their descendant Sessions. Deleting them requires browser
-confirmation and the server-side header
-`x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`.
+The web sidebar includes **清空全部存档会话**. It shows each archived root as a
+group with its subagent descendants. Ordinary forks are independent Sessions and
+are never included in a root's deletion group.
+
+Two actions are available:
+
+- **永久删除可删除的会话** uses
+  `x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`. It deletes only groups
+  with no live Agent and no running turn, subagent, job, or schedule. One busy
+  group does not block the other groups.
+- **强制删除全部存档会话** uses
+  `x-dsh-efm-integration-confirm: FORCE_DELETE_ARCHIVED`. It first requests a stop
+  for every non-blocked group. Groups that become quiescent are deleted
+  immediately. Groups that still have a live Agent are queued in
+  `$DSH_HOME/plugins/dsh-efm-integration/pending-deletions.json` and finalized
+  when DSH next starts, after the Agent and its write handle are released.
 
 Deletion removes:
 
-- JSONL Session log directories for archived roots and their descendants;
+- JSONL Session log directories for archived roots and their subagent
+  descendants;
 - the Sessions' Workspace accounting;
 - their entries in the global archive set.
 
-The operation refuses the whole batch if any target is running or has a live
-Agent, if persistence is not JSONL, or if a stored path does not follow the
-per-Session `session-*` directory convention. Workspace source files and shared
-attachments are preserved. After success the page reloads so the sidebar reflects
-the new Session catalog.
+Both actions require DSH authentication and a same-origin POST; force does not
+require the owner principal. Both still refuse non-JSONL persistence, an unknown
+sessions root, or a path outside the per-Session `session-*` directory
+convention; force does not bypass those checks. Workspace source files and shared attachments are preserved.
+After a safe deletion the page reloads; a forced deletion that queued live groups
+shows the restart requirement instead.
+
+The route defaults to `dshHomePath('sessions')` and accepts plugin config when
+the JSONL backend uses another root:
+
+```yaml
+- id: dsh-efm-integration-archive-cleaner
+  name: 'dsh-efm-integration/archive-cleaner'
+  config:
+    sessionsRoot: 'D:/dsh-home/sessions'
+    forceStopTimeoutMs: 5000
+```
 
 ## Language servers (LSP)
 

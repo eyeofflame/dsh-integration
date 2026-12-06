@@ -65,7 +65,7 @@ git clone --depth 1 --branch dsh-v0.2.2-rc.5 `
 | `verification` | Steers once per turn when files changed without a recognized verification command. |
 | `command-guard` | Denies long foreground sleeps and filesystem-root scans. |
 | `bundled-skill` | Registers `skills/powershell-usage` as a runtime skill provider. |
-| `archive-cleaner` | Authenticated management route and core logic for permanent archived-session cleanup. |
+| `archive-cleaner` | Authenticated management route and safe/force archived-session cleanup, including deferred deletion of live Sessions. |
 | `lsp-servers` | Owns `ctx.lsp`, the stdio providers, and the `lsp` tool; sidebar management of language servers. |
 
 Runtime thresholds and guard requirements are set in `cordis.patch.yml` (they
@@ -95,14 +95,26 @@ config and the corresponding tests.
 
 ## Host/client safety boundaries
 
-- The archive route requires DSH authentication; mutating POSTs refuse
-  cross-origin requests and require
-  `x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`. Route, header, panel-id,
-  or response-shape changes require updating `client.js` and its tests together.
+- The archive route requires DSH authentication and same-origin mutating POSTs.
+  Safe deletion uses `x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`; force
+  deletion uses `x-dsh-efm-integration-confirm: FORCE_DELETE_ARCHIVED` and is
+  allowed to every authenticated principal, not only the owner. Route, header,
+  panel-id, or response-shape changes require updating `client.js` and its tests
+  together.
 - Archive cleanup is irreversible. It may delete only JSONL session directories
-  whose basename starts with `session-`; it must block running sessions, sessions
-  with an available agent, non-JSONL persistence, and unsafe paths. Never test a
-  destructive POST against a real DSH profile; use temp directories.
+  whose basename starts with `session-`, directly under the configured sessions
+  root. Safe mode deletes only groups with no live Session and no running work,
+  and must not let one busy group block other groups. Force mode may stop work
+  and delete quiescent groups; a group that still has a live Session must stay
+  archived and be queued in
+  `$DSH_HOME/plugins/dsh-efm-integration/pending-deletions.json` for deletion
+  after DSH releases it. Neither mode may bypass non-JSONL persistence, unknown
+  roots, or unsafe paths. A deletion group includes `origin: 'subagent'`
+  descendants only; ordinary forks are independent Sessions and must survive.
+  Never test a destructive POST against a real DSH profile; use temp
+  directories. `tests/archive-cleaner.test.ts`, `tests/archive-endpoint.test.ts`,
+  `tests/archive-paths.test.ts`, and `tests/archive-pending.test.ts` pin these
+  boundaries.
 - The bundled skill is read at runtime from `skills/powershell-usage/` relative to
   `lib/bundled-skill/index.js`; keep `skills` in `package.json#files`. The default
   patch requires `powershell-usage` before the `pwsh` tool runs.

@@ -59,50 +59,95 @@ window.__ModuleLoader__.load({
     }
 
     function ArchiveCleanerPage() {
-      const [state, setState] = useState({ loading: true, count: 0, archivedCount: 0, blocked: [], error: '' })
+      const empty = {
+        loading: true, count: 0, archivedCount: 0, blocked: [], groups: [], queuedRoots: [],
+        restartRequired: false, sessionsRoot: '', pendingError: '', error: '', notice: '',
+      }
+      const [state, setState] = useState(empty)
       const [busy, setBusy] = useState(false)
 
-      useEffect(() => {
-        const controller = new AbortController()
-        fetch(ARCHIVE_ENDPOINT, { signal: controller.signal, headers: { accept: 'application/json' } })
+      const load = (signal) => {
+        fetch(ARCHIVE_ENDPOINT, { signal, headers: { accept: 'application/json' } })
           .then(async response => {
             const body = await response.json()
             if (!response.ok) throw new Error(body.error || '无法读取存档会话')
-            setState({ loading: false, count: body.count, archivedCount: body.archivedCount, blocked: body.blocked || [], error: '' })
+            setState({
+              loading: false,
+              count: body.count || 0,
+              archivedCount: body.archivedCount || 0,
+              blocked: body.blocked || [],
+              groups: body.groups || [],
+              queuedRoots: body.queuedRoots || [],
+              restartRequired: body.restartRequired === true,
+              sessionsRoot: body.sessionsRoot || '',
+              pendingError: body.pendingError || '',
+              error: '',
+              notice: '',
+            })
           })
           .catch(error => {
-            if (controller.signal.aborted) return
+            if (signal?.aborted) return
             setState(current => ({ ...current, loading: false, error: String(error.message || error) }))
           })
+      }
+
+      useEffect(() => {
+        const controller = new AbortController()
+        load(controller.signal)
         return () => controller.abort()
       }, [])
 
-      const clear = async () => {
-        if (state.count === 0) return
-        const confirmed = window.confirm(
-          `将永久删除 ${state.count} 个存档会话（含子会话），删除后无法恢复。\n\n共享附件和工作区文件会保留。确定继续吗？`,
-        )
+      const submit = async (mode) => {
+        if (state.count === 0 && state.archivedCount === 0) return
+        const confirmed = window.confirm(mode === 'force'
+          ? `将强制停止所有相关会话的 turn、子 Agent、后台任务和计划，并删除 ${state.archivedCount} 个归档根及其子会话。\n\n仍有 live Agent 的会话会在下次启动 DSH 时完成删除；共享附件和工作区文件会保留。确定继续吗？`
+          : `将永久删除可删除的 ${state.archivedCount} 个归档根及其子会话，删除后无法恢复。\n\n共享附件和工作区文件会保留。确定继续吗？`)
         if (!confirmed) return
+        if (mode === 'force') {
+          const typed = window.prompt('输入“强制删除”以确认强制删除：')
+          if (typed !== '强制删除') return
+        }
         setBusy(true)
-        setState(current => ({ ...current, error: '' }))
+        setState(current => ({ ...current, error: '', notice: '' }))
         try {
           const response = await fetch(ARCHIVE_ENDPOINT, {
             method: 'POST',
             headers: {
               accept: 'application/json',
               'content-type': 'application/json',
-              'x-dsh-efm-integration-confirm': 'DELETE_ALL_ARCHIVED',
+              'x-dsh-efm-integration-confirm': mode === 'force' ? 'FORCE_DELETE_ARCHIVED' : 'DELETE_ALL_ARCHIVED',
             },
             body: '{}',
           })
           const body = await response.json()
-          if (!response.ok || (body.failures && body.failures.length > 0)) {
+          if (!response.ok) {
             throw new Error(
               body.error
-              || body.blocked?.map(reason => `暂不能删除：${reason}`).join('\n')
+              || body.blocked?.join('\n')
               || body.failures?.map(failure => `${failure.sessionId}: ${failure.message}`).join('\n')
               || '删除失败',
             )
+          }
+          if (body.restartRequired) {
+            setBusy(false)
+            setState(current => ({
+              ...current,
+              notice: `已停止相关会话；重启 DSH 后将删除排队中的 ${body.queuedRoots?.length || body.queuedSessionIds?.length || 0} 个归档根。`,
+              blocked: body.blocked || [],
+              restartRequired: true,
+            }))
+            return
+          }
+          if ((body.failures && body.failures.length > 0) || (body.blocked && body.blocked.length > 0)) {
+            setBusy(false)
+            setState(current => ({
+              ...current,
+              error: [
+                ...(body.blocked || []),
+                ...(body.failures || []).map(failure => `${failure.sessionId}: ${failure.message}`),
+              ].join('\n'),
+            }))
+            return
           }
           window.location.reload()
         } catch (error) {
@@ -111,29 +156,73 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const ready = state.groups.filter(group => group.status === 'ready').length
+      const queued = state.groups.filter(group => group.status === 'queued').length
+      const statusLabel = status => status === 'ready' ? '可删除'
+        : status === 'busy' ? '运行中'
+          : status === 'queued' ? '等待重启'
+            : '已阻止'
+
       return React.createElement('main', { style: pageStyle }, React.createElement('section', {
-        style: { ...cardStyle, maxWidth: '640px' },
+        style: { ...cardStyle, maxWidth: '760px' },
       },
       React.createElement('h1', { style: { margin: '0 0 12px', fontSize: '24px' } }, '清空全部存档会话'),
       React.createElement('p', { style: { color: '#aaa', lineHeight: 1.7 } },
-        '永久删除所有归档会话及其子 Agent 日志。共享附件和工作区文件不会被删除，操作无法撤销。'),
+        '永久删除归档根会话及其子 Agent 日志。安全删除只处理空闲会话；强制删除会先停止 turn、子 Agent、后台任务和计划，仍有 live Agent 的会话会在下次启动 DSH 时完成删除。共享附件和工作区文件不会被删除。'),
       React.createElement('p', { style: { fontSize: '18px', fontWeight: 600 } },
-        state.loading ? '正在统计…' : `当前共有 ${state.count} 个会话（${state.archivedCount} 个归档根会话）`),
+        state.loading ? '正在统计…' : `当前共有 ${state.count} 个会话（${state.archivedCount} 个归档根）`),
+      React.createElement('p', { style: { color: '#999', fontSize: '13px' } },
+        `可删除 ${ready} 组 · 等待重启 ${queued} 组 · 会话根目录：${state.sessionsRoot || '未配置'}`),
+      state.restartRequired && React.createElement('div', { style: noticeStyle },
+        '有会话已排队等待删除。请重启 DSH，启动时会自动完成删除并清理归档条目。'),
+      state.notice && React.createElement('div', { style: noticeStyle }, state.notice),
+      state.pendingError && React.createElement('div', { style: noticeStyle }, `待删除清单无法读取：${state.pendingError}`),
       state.blocked.length > 0 && React.createElement('div', { style: noticeStyle },
-        '暂不能删除：', React.createElement('ul', null, state.blocked.map((item, index) => React.createElement('li', { key: index }, item)))),
+        '部分组暂不能删除：', React.createElement('ul', null, state.blocked.map((item, index) => React.createElement('li', { key: index }, item)))),
       state.error && React.createElement('pre', {
         style: { color: '#ff8989', whiteSpace: 'pre-wrap', background: '#f003', padding: '12px', borderRadius: '10px' },
       }, state.error),
-      React.createElement('button', {
-        type: 'button',
-        disabled: busy || state.loading || state.count === 0 || state.blocked.length > 0,
-        onClick: clear,
-        style: {
-          appearance: 'none', border: 0, borderRadius: '10px', background: '#d94747', color: 'white',
-          cursor: 'pointer', fontSize: '15px', fontWeight: 600, opacity: busy || state.count === 0 ? 0.45 : 1,
-          padding: '12px 18px', marginTop: '10px',
-        },
-      }, busy ? '正在永久删除…' : '永久删除全部存档会话'),
+      React.createElement('h2', { style: { fontSize: '18px', margin: '20px 0 8px' } }, '归档组'),
+      state.groups.length === 0
+        ? React.createElement('p', { style: { color: '#888' } }, state.loading ? '正在读取…' : '没有归档会话。')
+        : React.createElement('ul', { style: { listStyle: 'none', padding: 0, margin: 0 } },
+          state.groups.map(group => React.createElement('li', {
+            key: group.rootSessionId,
+            style: { borderBottom: '1px solid #5553', padding: '10px 0' },
+          },
+          React.createElement('div', { style: { display: 'flex', gap: '10px', alignItems: 'baseline' } },
+            React.createElement('strong', null, group.rootSessionId),
+            React.createElement('span', {
+              style: {
+                color: group.status === 'ready' ? '#7fd08a' : group.status === 'blocked' ? '#ff8989' : '#e0a06b',
+                fontSize: '13px',
+              },
+            }, `${statusLabel(group.status)} · ${group.members.length} 个会话`)),
+          group.reasons.length > 0 && React.createElement('div', { style: { color: '#e0a06b', fontSize: '13px' } },
+            group.reasons.join('; ')))),
+        ),
+      React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '14px' } },
+        React.createElement('button', {
+          type: 'button',
+          disabled: busy || state.loading || ready === 0,
+          onClick: () => submit('safe'),
+          style: {
+            appearance: 'none', border: 0, borderRadius: '10px', background: '#1f6f43', color: 'white',
+            cursor: 'pointer', fontSize: '15px', fontWeight: 600,
+            opacity: busy || ready === 0 ? 0.45 : 1, padding: '12px 18px',
+          },
+        }, busy ? '正在处理…' : '永久删除可删除的会话'),
+        React.createElement('button', {
+          type: 'button',
+          disabled: busy || state.loading || (state.count === 0 && state.archivedCount === 0),
+          onClick: () => submit('force'),
+          style: {
+            appearance: 'none', border: 0, borderRadius: '10px', background: '#d94747', color: 'white',
+            cursor: 'pointer', fontSize: '15px', fontWeight: 600,
+            opacity: busy || (state.count === 0 && state.archivedCount === 0) ? 0.45 : 1, padding: '12px 18px',
+          },
+        }, busy ? '正在处理…' : '强制删除全部存档会话'),
+      ),
       ))
     }
 

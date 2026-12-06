@@ -15,7 +15,7 @@ DeepSeek Harness 代码。
 | `skill-guard` | 在所需技能加载完成之前拒绝被配置的工具。 |
 | `command-guard` | 在执行前拒绝长时间前台 sleep 与文件系统根目录扫描。 |
 | `bundled-skill` | 随包提供 `powershell-usage` 技能，无需复制到用户目录。 |
-| `archive-cleaner` | 增加一个可永久删除归档会话及其子会话的侧栏页面。 |
+| `archive-cleaner` | 增加侧栏页面，可安全或强制删除归档根及其 subagent 子会话；live 会话在重启后完成删除。 |
 | `lsp-servers` | 接管 DSH 的 LSP 栈，并提供无需重启即可启停语言服务器的侧栏页面。 |
 
 所有宿主插件都由 `cordis.patch.yml` 挂载，`client.js` 提供 Web 侧栏页面。包内的
@@ -203,19 +203,40 @@ node scripts/repair-reasoning-replay.mjs "$env:USERPROFILE\.dsh\sessions"
 
 ## 清空归档会话
 
-Web 侧栏包含 **清空全部存档会话**。它会统计归档根会话及其全部子会话。删除需要浏览器
-确认，以及服务端要求的请求头
-`x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`。
+Web 侧栏包含 **清空全部存档会话**。它按归档根分组显示会话及其 subagent 子会话。普通 fork
+是独立会话，不会被算进某个根的删除组。
+
+页面提供两个操作：
+
+- **永久删除可删除的会话**：请求头为
+  `x-dsh-efm-integration-confirm: DELETE_ALL_ARCHIVED`。只删除没有 live Agent、也没有
+  运行中的 turn、subagent、后台任务或计划的组。一个忙碌组不会阻塞其他组。
+- **强制删除全部存档会话**：请求头为
+  `x-dsh-efm-integration-confirm: FORCE_DELETE_ARCHIVED`。先对所有未阻止的组请求停止；
+  静默下来的组立即删除。仍有 live Agent 的组会排入
+  `$DSH_HOME/plugins/dsh-efm-integration/pending-deletions.json`，在下次启动 DSH、Agent
+  及其写句柄释放后完成删除。
 
 删除内容包括：
 
-- 归档根及其子会话的 JSONL 会话日志目录；
+- 归档根及其 subagent 子会话的 JSONL 会话日志目录；
 - 这些会话的 Workspace 记账；
 - 它们在全局归档集合中的条目。
 
-只要批次中有任一目标是运行中的会话、仍有可用 Agent 的会话、非 JSONL 持久化，或存储路径
-不符合每会话 `session-*` 目录约定，整个操作就会被拒绝。Workspace 源码文件与共享附件会被
-保留。成功后页面会重新加载，使侧栏反映新的会话目录。
+两种操作都需要 DSH 认证和同源 POST；强制删除不要求 owner principal。两种操作都会拒绝非
+JSONL 持久化、未知会话根，或不符合每会话 `session-*` 目录约定的路径；强制删除不会绕过这些
+检查。Workspace 源码文件与共享附件会被保留。安全删除成功后页面会重新
+加载；如果强制删除有排队中的 live 会话，页面会显示需要重启 DSH。
+
+路由默认使用 `dshHomePath('sessions')`；JSONL 后端使用其他根目录时可通过插件配置覆盖：
+
+```yaml
+- id: dsh-efm-integration-archive-cleaner
+  name: 'dsh-efm-integration/archive-cleaner'
+  config:
+    sessionsRoot: 'D:/dsh-home/sessions'
+    forceStopTimeoutMs: 5000
+```
 
 ## 语言服务器（LSP）
 
