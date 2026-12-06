@@ -37,7 +37,7 @@ async function fixture(entries: readonly Entry[]): Promise<Fixture> {
   await mkdir(project)
   const paths = new Map<string, string>()
   for (const entry of entries) {
-    const directory = join(project, `session-${entry.id}`)
+    const directory = join(project, entry.id)
     await mkdir(directory)
     const file = join(directory, 'session.v4.jsonl')
     await writeFile(file, '{}\n')

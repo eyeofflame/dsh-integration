@@ -132,7 +132,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
         )
         return items.map(item => item.kind)
       },
-      validateLocation: location => validateSessionLocation(sessionsRoot, location),
+      validateLocation: (sessionId, location) => validateSessionLocation(sessionsRoot, sessionId, location),
       removeDirectory: removeSessionDirectory,
       detachSession: async (sessionId: string) => {
         await detachSession(ctx, sessionId)

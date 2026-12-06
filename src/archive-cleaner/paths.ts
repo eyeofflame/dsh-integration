@@ -19,15 +19,39 @@ export type LocationValidation =
   | { readonly ok: false; readonly reason: string }
 
 /**
- * Validate that a persistence location is one JSONL Session directory directly
- * under the configured sessions root. A missing artifact directory is safe to
- * treat as already deleted; an existing artifact outside the root is not.
+ * Encode one Session id exactly as the JSONL backend names its directory.
+ * DSH ids are not required to start with `session-`; this keeps the directory
+ * check tied to the actual id instead of a naming convention.
+ * @param raw - non-empty Session id.
+ * @returns the single safe path segment used by session persistence.
+ */
+export function encodeSessionSegment(raw: string): string {
+  if (raw.length === 0) throw new Error('cannot encode an empty path segment')
+  if (raw === '.') return '~002E'
+  if (raw === '..') return '~002E~002E'
+  let out = ''
+  for (let index = 0; index < raw.length; index++) {
+    const code = raw.charCodeAt(index)
+    const character = String.fromCharCode(code)
+    if (character !== '~' && /^[A-Za-z0-9._-]$/.test(character)) out += character
+    else out += `~${code.toString(16).toUpperCase().padStart(4, '0')}`
+  }
+  return out
+}
+
+/**
+ * Validate that a persistence location is the JSONL Session directory for the
+ * named Session directly under the configured root. A missing artifact
+ * directory is safe to treat as already deleted; an existing artifact outside
+ * the root or under another Session's directory is not.
  * @param sessionsRoot - the JSONL backend's configured root directory.
+ * @param sessionId - the Session id the artifact must belong to.
  * @param location - the artifact location reported by session persistence.
  * @returns the validated real directory, a missing marker, or a refusal reason.
  */
 export async function validateSessionLocation(
   sessionsRoot: string,
+  sessionId: string,
   location: SessionLocation | undefined,
 ): Promise<LocationValidation> {
   if (location === undefined) return { ok: true, missing: true }
@@ -62,7 +86,7 @@ export async function validateSessionLocation(
   }
   const segments = relation.split(sep)
   const sessionDirectory = segments[1]
-  if (segments.length !== 2 || sessionDirectory === undefined || !sessionDirectory.startsWith('session-')) {
+  if (segments.length !== 2 || sessionDirectory === undefined || sessionDirectory !== encodeSessionSegment(sessionId)) {
     return { ok: false, reason: 'unsafe persistence path' }
   }
 

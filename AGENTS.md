@@ -102,8 +102,10 @@ config and the corresponding tests.
   panel-id, or response-shape changes require updating `client.js` and its tests
   together.
 - Archive cleanup is irreversible. It may delete only JSONL session directories
-  whose basename starts with `session-`, directly under the configured sessions
-  root. Safe mode deletes only groups with no live Session and no running work,
+  whose basename is the DSH-encoded Session id, directly under the configured
+  sessions root. Session ids are not required to start with `session-`; the
+  directory name must match the id. Safe mode deletes only groups with no live
+  Session and no running work,
   and must not let one busy group block other groups. Force mode may stop work
   and delete quiescent groups; a group that still has a live Session must stay
   archived and be queued in

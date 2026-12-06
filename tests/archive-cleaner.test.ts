@@ -29,7 +29,7 @@ async function sessionFixture(ids: readonly string[]): Promise<Fixture> {
   await mkdir(project)
   const paths = new Map<string, string>()
   for (const id of ids) {
-    const directory = join(project, `session-${id}`)
+    const directory = join(project, id)
     await mkdir(directory)
     const file = join(directory, 'session.v4.jsonl')
     await writeFile(file, '{}\n')
@@ -82,7 +82,7 @@ function dependencies(
     roster,
     queuedRoots: options.queuedRoots ?? [],
     activityOf: async sessionId => options.activity?.(sessionId) ?? [],
-    validateLocation: location => validateSessionLocation(fixture.root, location),
+    validateLocation: (sessionId, location) => validateSessionLocation(fixture.root, sessionId, location),
     removeDirectory: async (directory) => {
       if (options.removeDirectory !== undefined) {
         await options.removeDirectory(directory)

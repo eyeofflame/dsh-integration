@@ -28,19 +28,31 @@ async function fixture(): Promise<{
 }
 
 describe('session artifact validation', () => {
-  it('accepts one JSONL Session directory directly under the root', async () => {
+  it('accepts a JSONL Session directory matching the Session id', async () => {
     const { root, sessionDirectory, log } = await fixture()
 
-    const result = await validateSessionLocation(root, { kind: 'jsonl', path: log })
+    const result = await validateSessionLocation(root, 'session-one', { kind: 'jsonl', path: log })
 
     expect(result).toEqual({ ok: true, missing: false, directory: sessionDirectory })
+  })
+
+  it('accepts ids that do not start with session-', async () => {
+    const { root, project } = await fixture()
+    const directory = join(project, 'social-b2ca54298b')
+    await mkdir(directory)
+    const log = join(directory, 'session.v4.jsonl')
+    await writeFile(log, '{}\n')
+
+    const result = await validateSessionLocation(root, 'social-b2ca54298b', { kind: 'jsonl', path: log })
+
+    expect(result).toEqual({ ok: true, missing: false, directory })
   })
 
   it('returns an existing directory even when only the log file is gone', async () => {
     const { root, sessionDirectory, log } = await fixture()
     await rm(log)
 
-    const result = await validateSessionLocation(root, { kind: 'jsonl', path: log })
+    const result = await validateSessionLocation(root, 'session-one', { kind: 'jsonl', path: log })
 
     expect(result).toEqual({ ok: true, missing: false, directory: sessionDirectory })
   })
@@ -49,7 +61,7 @@ describe('session artifact validation', () => {
     const { root, log } = await fixture()
     await rm(join(root, '--project--', 'session-one'), { recursive: true, force: true })
 
-    const result = await validateSessionLocation(root, { kind: 'jsonl', path: log })
+    const result = await validateSessionLocation(root, 'session-one', { kind: 'jsonl', path: log })
 
     expect(result).toEqual({ ok: true, missing: true })
   })
@@ -63,12 +75,12 @@ describe('session artifact validation', () => {
     const log = join(directory, 'session.v4.jsonl')
     await writeFile(log, '{}\n')
 
-    const result = await validateSessionLocation(root, { kind: 'jsonl', path: log })
+    const result = await validateSessionLocation(root, 'session-outside', { kind: 'jsonl', path: log })
 
     expect(result).toEqual({ ok: false, reason: 'unsafe persistence path' })
   })
 
-  it('refuses nested project directories and a non-session basename', async () => {
+  it('refuses nested project directories and a mismatched directory name', async () => {
     const { root, project } = await fixture()
     const nested = join(project, 'nested', 'session-deep')
     await mkdir(nested, { recursive: true })
@@ -79,18 +91,18 @@ describe('session artifact validation', () => {
     const ordinaryLog = join(ordinary, 'session.v4.jsonl')
     await writeFile(ordinaryLog, '{}\n')
 
-    await expect(validateSessionLocation(root, { kind: 'jsonl', path: nestedLog }))
+    await expect(validateSessionLocation(root, 'session-deep', { kind: 'jsonl', path: nestedLog }))
       .resolves.toEqual({ ok: false, reason: 'unsafe persistence path' })
-    await expect(validateSessionLocation(root, { kind: 'jsonl', path: ordinaryLog }))
+    await expect(validateSessionLocation(root, 'session-one', { kind: 'jsonl', path: ordinaryLog }))
       .resolves.toEqual({ ok: false, reason: 'unsafe persistence path' })
   })
 
   it('refuses non-JSONL locations and a missing root', async () => {
     const { root, log } = await fixture()
 
-    await expect(validateSessionLocation(root, { kind: 'sqlite', path: log }))
+    await expect(validateSessionLocation(root, 'session-one', { kind: 'sqlite', path: log }))
       .resolves.toEqual({ ok: false, reason: 'unsupported sqlite persistence' })
-    await expect(validateSessionLocation(join(root, 'absent'), { kind: 'jsonl', path: log }))
+    await expect(validateSessionLocation(join(root, 'absent'), 'session-one', { kind: 'jsonl', path: log }))
       .resolves.toEqual({ ok: false, reason: 'sessions root does not exist' })
   })
 })

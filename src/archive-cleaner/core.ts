@@ -50,7 +50,7 @@ export interface ArchiveCleanerDependencies {
   readonly roster: readonly RosterSession[]
   readonly queuedRoots: readonly string[]
   readonly activityOf: (sessionId: string) => Promise<readonly string[]>
-  readonly validateLocation: (location: SessionLocation | undefined) => Promise<LocationValidation>
+  readonly validateLocation: (sessionId: string, location: SessionLocation | undefined) => Promise<LocationValidation>
   readonly removeDirectory: (directory: string) => Promise<void>
   readonly detachSession: (sessionId: string) => Promise<void>
   readonly unarchiveSession: (sessionId: string) => Promise<void>
@@ -150,7 +150,7 @@ export async function inspectArchiveGroups(
       let directory: string | undefined
       let missing = false
       try {
-        const validation = await deps.validateLocation(member.location)
+        const validation = await deps.validateLocation(member.sessionId, member.location)
         if (!validation.ok) reasons.push(validation.reason)
         else {
           missing = validation.missing

@@ -261,8 +261,8 @@ Deletion removes:
 
 Both actions require DSH authentication and a same-origin POST; force does not
 require the owner principal. Both still refuse non-JSONL persistence, an unknown
-sessions root, or a path outside the per-Session `session-*` directory
-convention; force does not bypass those checks. Workspace source files and shared attachments are preserved.
+sessions root, or a directory name that is not the DSH-encoded Session id;
+force does not bypass those checks. Workspace source files and shared attachments are preserved.
 After a safe deletion the page reloads; a forced deletion that queued live groups
 shows the restart requirement instead.
 
